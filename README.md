@@ -159,7 +159,28 @@ scripts/build-assets.js   Builds CSS + copies the font (runs automatically)
 
 ## License
 
-[MIT](LICENSE) © [xXSalamanderXx](https://github.com/xXSalamanderXx)
+[MIT](LICENSE) © [xXSalamanderXx](https://github.com/xXSalamanderXx). See the [Disclaimer](#️-disclaimer) below.
 
-> ⚠️ DU Limiter changes kernel networking state (tc, cgroups, iptables, ufw). Use it at your own risk.
-> The author is not liable for unintended network disruptions.
+## ⚠️ Disclaimer
+
+DU Limiter makes **system-level changes with root privileges**. Among other things it:
+
+- adds, changes and deletes **iptables / ip6tables / nftables** rules and chains
+  (on modern distributions `iptables` is a front end to **nftables**, so these rules live in your nftables ruleset);
+- enables, disables, resets and edits the **UFW** firewall and its rules and default policies;
+- replaces the **traffic-control (tc) queueing disciplines** on your network adapters and creates an IFB network device;
+- moves processes between **cgroups**;
+- loads kernel modules when needed (for example `ifb`).
+
+These changes can interact with other firewalls, VPNs, container tools (Docker, Podman, Kubernetes),
+network managers or your own custom rules. They can block network access, including **remote access such as SSH**,
+change how traffic is routed or shaped, or otherwise change how your system behaves.
+
+**This software is provided "as is", without warranty of any kind** (see the [MIT License](LICENSE)).
+By using DU Limiter you accept full responsibility for any changes it makes to your system.
+The author, xXSalamanderXx, and any contributors are **not responsible or liable for any damage, data loss,
+loss of connectivity, security issues, or other unexpected system changes or consequences** resulting from its use or misuse.
+
+Review what an action will do before confirming it, keep a backup of your firewall configuration
+(for example `sudo nft list ruleset > nft-backup.conf` and `sudo ufw status numbered`), and avoid
+using it on remote machines where losing network access would lock you out.
