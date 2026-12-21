@@ -75,7 +75,15 @@ That's it: `npm run dist` compiles the CSS, bundles the font, and packages the A
 ## Releasing a new version (repo owner)
 
 Releases are fully automated by GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)).
-From a clean `main` branch, run **one** command:
+
+**One-time setup** (first push and the first `v1.0.0` release):
+
+```bash
+gh repo create xXSalamanderXx/du-limiter --public --source=. --push   # or create it on github.com and `git push -u origin main`
+git tag v1.0.0 && git push origin v1.0.0                               # publishes the v1.0.0 release
+```
+
+**Every release after that:** from a clean `main` branch, run **one** command:
 
 ```bash
 npm run release:patch   # 1.0.0 → 1.0.1  (bug fixes)
