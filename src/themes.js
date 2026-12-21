@@ -1,0 +1,46 @@
+// Single source of truth for colour themes. Loaded synchronously in <head> so the
+// saved theme is painted on the very first frame (no flash of the wrong colours).
+'use strict';
+
+const THEMES = {
+    'light': { mode: 'light', bg: '#f9fafb', card: '#ffffff', border: '#e5e7eb', text: '#111827', muted: '#6b7280', primary: '#3b82f6', hover: '#2563eb', ptext: '#ffffff', cred: '#dc2626', camber: '#d97706', cactive: '#d97706', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#111827', smuted: '#6b7280', toff: '#d1d5db', creset: '#dc2626', cresettext: '#ffffff' },
+    'dark': { mode: 'dark', bg: '#0B0F19', card: '#131A2B', border: '#1E293B', text: '#f3f4f6', muted: '#9ca3af', primary: '#3b82f6', hover: '#2563eb', ptext: '#ffffff', cred: '#dc2626', camber: '#f59e0b', cactive: '#f59e0b', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#f3f4f6', smuted: '#9ca3af', toff: '#374151', creset: '#dc2626', cresettext: '#ffffff' },
+    
+    'neon-red': { mode: 'dark', bg: '#0c0c0c', card: '#121212', border: '#262626', text: '#f4f4f5', muted: '#8a8a8a', primary: '#ff003c', hover: '#cc0030', ptext: '#ffffff', cred: '#dc2626', camber: '#f59e0b', cactive: '#ff003c', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#f4f4f5', smuted: '#8a8a8a', toff: '#333333', creset: '#dc2626', cresettext: '#ffffff' },
+    'neon-cyan': { mode: 'dark', bg: '#0c0c0c', card: '#121212', border: '#262626', text: '#f4f4f5', muted: '#8a8a8a', primary: '#00ffff', hover: '#00cccc', ptext: '#000000', cred: '#dc2626', camber: '#f59e0b', cactive: '#00ffff', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#000000', cbluetext: '#000000', stext: '#f4f4f5', smuted: '#8a8a8a', toff: '#333333', creset: '#dc2626', cresettext: '#ffffff' },
+    'neon-green': { mode: 'dark', bg: '#0c0c0c', card: '#121212', border: '#262626', text: '#f4f4f5', muted: '#8a8a8a', primary: '#39ff14', hover: '#32e612', ptext: '#000000', cred: '#dc2626', camber: '#f59e0b', cactive: '#39ff14', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#f4f4f5', smuted: '#8a8a8a', toff: '#333333', creset: '#dc2626', cresettext: '#ffffff' },
+    'neon-purple': { mode: 'dark', bg: '#0c0c0c', card: '#121212', border: '#262626', text: '#f4f4f5', muted: '#8a8a8a', primary: '#b026ff', hover: '#9b22e6', ptext: '#ffffff', cred: '#dc2626', camber: '#f59e0b', cactive: '#b026ff', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#f4f4f5', smuted: '#8a8a8a', toff: '#333333', creset: '#dc2626', cresettext: '#ffffff' },
+    
+    'cappuccin': { mode: 'dark', bg: '#1e1e2e', card: '#313244', border: '#45475a', text: '#cdd6f4', muted: '#a6adc8', primary: '#cba6f7', hover: '#b4befe', ptext: '#000000', cred: '#e78284', camber: '#f9e2af', cactive: '#f9e2af', cgreen: '#a6d189', cblue: '#89b4fa', cpurple: '#cba6f7', credtext: '#11111b', cgreentext: '#11111b', cbluetext: '#11111b', stext: '#cdd6f4', smuted: '#a6adc8', toff: '#45475a', creset: '#e64553', cresettext: '#11111b' },
+    'tokyo-night': { mode: 'dark', bg: '#1a1b26', card: '#24283b', border: '#414868', text: '#c0caf5', muted: '#565f89', primary: '#7aa2f7', hover: '#2ac3de', ptext: '#000000', cred: '#f7768e', camber: '#e0af68', cactive: '#e0af68', cgreen: '#73daca', cblue: '#7dcfff', cpurple: '#bb9af7', credtext: '#000000', cgreentext: '#000000', cbluetext: '#000000', stext: '#c0caf5', smuted: '#565f89', toff: '#414868', creset: '#db4b4b', cresettext: '#000000' },
+    'sunset': { mode: 'dark', bg: '#2e1065', card: '#4c1d95', border: '#7c3aed', text: '#fdf4ff', muted: '#d8b4fe', primary: '#f97316', hover: '#ea580c', ptext: '#000000', cred: '#dc2626', camber: '#f59e0b', cactive: '#f59e0b', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#fdf4ff', smuted: '#d8b4fe', toff: '#5b21b6', creset: '#dc2626', cresettext: '#ffffff' },
+    'sunrise': { mode: 'light', bg: '#fff7ed', card: '#ffedd5', border: '#fed7aa', text: '#431407', muted: '#9a3412', primary: '#e11d48', hover: '#be123c', ptext: '#ffffff', cred: '#dc2626', camber: '#d97706', cactive: '#d97706', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#431407', smuted: '#9a3412', toff: '#fdba74', creset: '#dc2626', cresettext: '#ffffff' },
+    
+    'dark-side': { mode: 'dark', bg: '#000000', card: '#0a0a0a', border: '#ff0000', text: '#ffffff', muted: '#a3a3a3', primary: '#ff0000', hover: '#cc0000', ptext: '#000000', cred: '#9e9e9e', camber: '#ff0000', cactive: '#ff0000', cgreen: '#9e9e9e', cblue: '#ff0000', cpurple: '#ff0000', credtext: '#000000', cgreentext: '#000000', cbluetext: '#000000', stext: '#ffffff', smuted: '#a3a3a3', toff: '#330000', creset: '#9e9e9e', cresettext: '#000000' },
+    'jedi': { mode: 'dark', bg: '#000000', card: '#0a0a0a', border: '#39ff14', text: '#ffffff', muted: '#a3a3a3', primary: '#39ff14', hover: '#2eb810', ptext: '#000000', cred: '#00ffff', camber: '#39ff14', cactive: '#39ff14', cgreen: '#00ffff', cblue: '#39ff14', cpurple: '#39ff14', credtext: '#000000', cgreentext: '#000000', cbluetext: '#000000', stext: '#ffffff', smuted: '#a3a3a3', toff: '#003300', creset: '#00ffff', cresettext: '#000000' },
+    'star-trek': { mode: 'dark', bg: '#000000', card: '#0a0a0a', border: '#ffe81f', text: '#ffffff', muted: '#a3a3a3', primary: '#ffe81f', hover: '#cca800', ptext: '#000000', cred: '#ef4444', camber: '#ffe81f', cactive: '#ffe81f', cgreen: '#ef4444', cblue: '#ffe81f', cpurple: '#ffe81f', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#000000', stext: '#ffffff', smuted: '#a3a3a3', toff: '#333300', creset: '#ef4444', cresettext: '#ffffff' },
+    'doctor-who': { mode: 'dark', bg: '#000000', card: '#0a0a0a', border: '#003b6f', text: '#ffffff', muted: '#a3a3a3', primary: '#005bbb', hover: '#00428a', ptext: '#ffffff', cred: '#94a3b8', camber: '#005bbb', cactive: '#005bbb', cgreen: '#94a3b8', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#000000', cgreentext: '#000000', cbluetext: '#ffffff', stext: '#ffffff', smuted: '#a3a3a3', toff: '#001a33', creset: '#94a3b8', cresettext: '#000000' },
+    
+    'in-the-shadows': { mode: 'dark', bg: '#050505', card: '#0f0f0f', border: '#222222', text: '#e5e5e5', muted: '#737373', primary: '#1d4ed8', hover: '#1e40af', ptext: '#ffffff', cred: '#4b5563', camber: '#1d4ed8', cactive: '#1d4ed8', cgreen: '#ffffff', cblue: '#ffffff', cpurple: '#1d4ed8', credtext: '#ffffff', cgreentext: '#000000', cbluetext: '#000000', stext: '#ffffff', smuted: '#a3a3a3', toff: '#333333', creset: '#374151', cresettext: '#ffffff' },
+    'pure-white': { mode: 'light', bg: '#ffffff', card: '#f9fafb', border: '#e5e7eb', text: '#000000', muted: '#6b7280', primary: '#000000', hover: '#333333', ptext: '#ffffff', cred: '#4b5563', camber: '#6b7280', cactive: '#6b7280', cgreen: '#374151', cblue: '#111827', cpurple: '#000000', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#000000', smuted: '#6b7280', toff: '#d1d5db', creset: '#374151', cresettext: '#ffffff' },
+    'pure-black': { mode: 'dark', bg: '#000000', card: '#0a0a0a', border: '#262626', text: '#ffffff', muted: '#a3a3a3', primary: '#ffffff', hover: '#cccccc', ptext: '#000000', cred: '#9ca3af', camber: '#d1d5db', cactive: '#d1d5db', cgreen: '#e5e7eb', cblue: '#f3f4f6', cpurple: '#ffffff', credtext: '#000000', cgreentext: '#000000', cbluetext: '#000000', stext: '#ffffff', smuted: '#a3a3a3', toff: '#404040', creset: '#6b7280', cresettext: '#000000' },
+    'midnight': { mode: 'dark', bg: '#000000', card: '#0a0a0a', border: '#262626', text: '#ffffff', muted: '#a3a3a3', primary: '#ffffff', hover: '#cccccc', ptext: '#000000', cred: '#dc2626', camber: '#f59e0b', cactive: '#f59e0b', cgreen: '#059669', cblue: '#3b82f6', cpurple: '#a855f7', credtext: '#ffffff', cgreentext: '#ffffff', cbluetext: '#ffffff', stext: '#ffffff', smuted: '#a3a3a3', toff: '#404040', creset: '#dc2626', cresettext: '#ffffff' }
+};
+
+const THEME_VARS = {
+    bg: '--bg-main', card: '--bg-card', border: '--bg-border', text: '--text-main', muted: '--text-muted',
+    primary: '--primary', hover: '--primary-hover', ptext: '--primary-text',
+    cred: '--c-red', camber: '--c-amber', cactive: '--c-active', cgreen: '--c-green', cblue: '--c-blue', cpurple: '--c-purple',
+    credtext: '--c-red-text', cgreentext: '--c-green-text', cbluetext: '--c-blue-text',
+    stext: '--text-settings', smuted: '--text-settings-muted', toff: '--toggle-off',
+    creset: '--c-reset', cresettext: '--c-reset-text'
+};
+
+function applyTheme(themeName) {
+    const t = THEMES[themeName] || THEMES.dark;
+    const r = document.documentElement;
+    r.classList.toggle('dark', t.mode === 'dark');
+    for (const [key, cssVar] of Object.entries(THEME_VARS)) r.style.setProperty(cssVar, t[key]);
+}
+
+try { applyTheme(localStorage.getItem('du-limiter-theme') || 'dark'); } catch (e) { /* storage unavailable: keep defaults */ }

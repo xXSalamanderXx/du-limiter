@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+    font-family: 'Inter Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 900;
+    src: url('../fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+:root {
+    --bg-main: #0B0F19; --bg-card: #131A2B; --bg-border: #1E293B;
+    --text-main: #f3f4f6; --text-muted: #9ca3af;
+    --primary: #3b82f6; --primary-hover: #2563eb; --primary-text: #ffffff;
+    --c-red: #dc2626; --c-amber: #f59e0b; --c-active: #f59e0b; --c-green: #059669; --c-blue: #3b82f6; --c-purple: #a855f7;
+    --c-red-text: #ffffff; --c-green-text: #ffffff; --c-blue-text: #ffffff;
+    --text-settings: #f3f4f6; --text-settings-muted: #9ca3af;
+    --toggle-off: #374151;
+    --c-reset: #dc2626; --c-reset-text: #ffffff;
+}
+
+body { background-color: var(--bg-main); color: var(--text-main); transition: background-color 0.3s, color 0.3s; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.4); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.7); }
+
+.sort-icon { opacity: 0.3; transition: all 0.2s; } th:hover .sort-icon { opacity: 0.8; }
+.sort-asc .sort-icon { opacity: 1; transform: rotate(180deg); color: var(--primary); }
+.sort-desc .sort-icon { opacity: 1; color: var(--primary); }
+
+option { background-color: var(--bg-card); color: var(--text-main); }
+optgroup { background-color: var(--bg-main); color: var(--text-muted); font-weight: bold; }
+
+input[type="number"]::placeholder, input[type="text"]::placeholder { color: var(--text-muted); opacity: 0.5; }
+input[type="number"]::placeholder { font-size: 1.5rem; transform: translateY(1px); }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+html { transition: font-size 0.3s ease; }
+
+a.ext-link { color: var(--primary); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+a.ext-link:hover { color: var(--primary-hover); }
