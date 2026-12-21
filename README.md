@@ -29,7 +29,14 @@ with one click, and manage your UFW firewall without touching the terminal.
 - **UFW firewall manager**: turn the firewall on/off, set default policies, add custom rules, and use
   one-click presets for LAN, SMB file sharing and SSH.
 - **Live traffic graph** for the selected network adapter.
-- 18 colour themes, adjustable font size, settings import/export.
+- **System tray**: closing the window can minimise DU Limiter to the system tray (asks once, with a
+  *Don't ask again* box; change it any time in **Settings → When Closing the Window**). The tray menu has
+  *Open DU Limiter*, *Check for Updates*, *About*, *Support Me ❤️* and *Quit*.
+- **Dependency check**: on startup DU Limiter checks for the tools it needs and, if any are missing, shows
+  copy & paste install commands for your distro (apt, dnf, pacman, zypper) and a **Restart DU Limiter** button.
+- **Backup & restore**: export/import everything (app settings, themes, process limits **and** UFW
+  firewall rules, default policies and on/off state) from **Settings → Backup & Restore** or the **File** menu.
+- 18 colour themes, each with distinct colours for every stat and graph line; adjustable font size.
 - Works fully offline: no CDN, no telemetry.
 
 ## Install (users)
@@ -93,6 +100,13 @@ To turn hardware acceleration back on after an automatic fallback, delete `~/.co
 **Download limits don't work.** The kernel needs the `ifb` module (`sudo modprobe ifb`). It's included
 in all standard distro kernels.
 
+**No tray icon (GNOME).** GNOME only shows tray icons with the *AppIndicator and KStatusNotifierItem
+Support* extension (Ubuntu ships it enabled). Without it, a minimised DU Limiter is still running:
+launch it again from your app menu and the window comes back.
+
+**Firewall rules skipped on export.** Rules that use quoted UFW application profiles (e.g. `'Apache Full'`)
+can't be restored automatically and are listed when you export. Rule comments are not exported.
+
 **AppImage won't start.** Install `libfuse2` (see the requirements above), or run it with `--appimage-extract-and-run`.
 
 ## How it works
@@ -112,7 +126,8 @@ Firewall commands from the UI are checked against a strict allow-list before the
 
 ```
 src/
-  main.js         Electron main process: window, menu, IPC, pkexec calls
+  main.js         Electron main process: window, tray, menu, IPC, pkexec calls, export/import
+  deps.js         Startup dependency check + per-distro install commands
   preload.js      Safe bridge between the UI and the main process
   renderer.js     UI logic (process table, firewall tab, settings)
   themes.js       Colour themes

@@ -39,7 +39,7 @@
                             <span id="statLimited" class="text-themetext">0</span>
                         </div>
                         <div class="flex justify-between items-center text-sm font-bold">
-                            <span class="text-themeprimary flex items-center"><svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 012-2h2a2 2 0 012 2"></path></svg> Active Rules:</span>
+                            <span style="color: var(--c-purple)" class="flex items-center"><svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 012-2h2a2 2 0 012 2"></path></svg> Active Rules:</span>
                             <span id="statRules" class="text-themetext font-mono">0</span>
                         </div>
                     </div>
@@ -49,10 +49,10 @@
                     <div class="flex flex-col items-end mr-6 min-w-[140px] justify-center">
                         <span class="text-[11px] text-thememuted font-extrabold uppercase tracking-widest mb-1.5 flex items-center">
                             <span class="relative flex h-3 w-3 mr-2">
-                              <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style="background-color: var(--c-red)"></span>
-                              <span class="relative inline-flex rounded-full h-3 w-3" style="background-color: var(--c-red)"></span>
+                              <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style="background-color: var(--c-live)"></span>
+                              <span class="relative inline-flex rounded-full h-3 w-3" style="background-color: var(--c-live)"></span>
                             </span>
-                            Live Traffic <span id="globalAdapterName" class="text-themeprimary ml-1 font-mono text-[10px]"></span>
+                            Live Traffic <span id="globalAdapterName" class="ml-1 font-mono text-[10px]" style="color: var(--c-live)"></span>
                         </span>
                         <span id="globalDlText" class="font-mono font-bold text-xl leading-tight mb-0.5" style="color: var(--c-green)">↓ 0.0 KB/s</span>
                         <span id="globalUlText" class="font-mono font-bold text-xl leading-tight" style="color: var(--c-blue)">↑ 0.0 KB/s</span>
@@ -136,7 +136,7 @@
                 </div>
                 <h2 class="text-2xl font-extrabold text-themetext mb-2">Firewall Not Detected</h2>
                 <p class="text-thememuted font-medium mb-6">Uncomplicated Firewall (UFW) is required to manage the system firewall. Please install it via your terminal:</p>
-                <code class="bg-black/20 border border-themeborder px-4 py-2 rounded-lg font-mono text-themeprimary mb-6 text-sm shadow-inner">sudo apt install ufw</code>
+                <code id="ufwInstallCmd" class="bg-black/20 border border-themeborder px-4 py-2 rounded-lg font-mono text-themeprimary mb-6 text-sm shadow-inner select-all">sudo apt install ufw</code>
                 <button id="recheckUfwBtn" class="bg-themeprimary hover:opacity-80 text-themeptext font-bold px-6 py-3 rounded-xl shadow-md transition text-sm w-full">Re-Check System</button>
             </div>
         </div>
@@ -288,22 +288,22 @@
             <p id="confirmMessage" class="text-lg text-[var(--text-settings-muted)] mb-8 whitespace-pre-wrap leading-relaxed ml-1"></p>
             <div class="flex justify-end space-x-4">
                 <button id="confirmCancelBtn" class="px-6 py-3 rounded-xl font-bold bg-themebg border border-themeborder text-[var(--text-settings)] text-base hover:opacity-80 transition">Cancel</button>
-                <button id="confirmProceedBtn" class="px-6 py-3 rounded-xl font-bold text-white text-base shadow-md hover:opacity-90 transition">Proceed</button>
+                <button id="confirmProceedBtn" class="px-6 py-3 rounded-xl font-bold text-base shadow-md hover:opacity-90 transition">Proceed</button>
             </div>
         </div>
     </div>
 
     <!-- Settings Modal -->
     <div id="settingsModal" class="fixed inset-0 bg-black/70 z-[90] hidden items-center justify-center opacity-0 transition-opacity">
-        <div class="bg-themecard border border-themeborder w-[38rem] rounded-2xl shadow-2xl p-8 transform scale-95 transition-transform" id="settingsBox">
-            <div class="flex justify-between items-center mb-8">
+        <div class="bg-themecard border border-themeborder w-[38rem] max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl p-8 transform scale-95 transition-transform" id="settingsBox">
+            <div class="flex justify-between items-center mb-6">
                 <h2 class="text-2xl font-extrabold text-[var(--text-settings)]">Settings</h2>
                 <button id="closeSettingsBtn" class="p-2 bg-themebg rounded-lg text-[var(--text-settings-muted)] hover:text-themeprimary transition-colors border border-themeborder"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
             </div>
-            <div class="space-y-6">
+            <div class="space-y-5">
                 <div class="flex justify-between items-center">
                     <div><h3 class="font-bold text-[var(--text-settings)] text-lg">Application Theme</h3><p class="text-sm text-[var(--text-settings-muted)]">Select universal visual style.</p></div>
-                    <div class="relative inline-block w-56">
+                    <div class="relative inline-block w-56 flex-shrink-0 ml-4">
                         <select id="themeSelect" class="w-full appearance-none px-4 py-3 pr-10 bg-themebg text-[var(--text-settings)] rounded-xl font-bold outline-none cursor-pointer text-base border border-themeborder focus:ring-2 focus:ring-themeprimary">
                             <optgroup label="Standard" class="bg-themecard text-[var(--text-settings-muted)]">
                                 <option value="light">Light</option>
@@ -341,7 +341,7 @@
                 </div>
                 <div class="flex justify-between items-center">
                     <div><h3 class="font-bold text-[var(--text-settings)] text-lg">Font Size</h3><p class="text-sm text-[var(--text-settings-muted)]">Fluid application scale.</p></div>
-                    <div class="relative inline-block w-56">
+                    <div class="relative inline-block w-56 flex-shrink-0 ml-4">
                         <select id="fontSizeSelect" class="w-full appearance-none px-4 py-3 pr-10 bg-themebg text-[var(--text-settings)] rounded-xl font-bold outline-none cursor-pointer text-base border border-themeborder focus:ring-2 focus:ring-themeprimary">
                             <option value="tiny">Tiny</option>
                             <option value="small">Small</option>
@@ -356,13 +356,31 @@
                 </div>
                 <div class="flex justify-between items-center">
                     <div><h3 class="font-bold text-[var(--text-settings)] text-lg">Refresh Interval</h3><p class="text-sm text-[var(--text-settings-muted)]">Live speed update rate.</p></div>
-                    <div class="relative inline-block w-56">
+                    <div class="relative inline-block w-56 flex-shrink-0 ml-4">
                         <select id="refreshIntervalSelect" class="w-full appearance-none px-4 py-3 pr-10 bg-themebg text-[var(--text-settings)] rounded-xl font-bold outline-none cursor-pointer text-base border border-themeborder focus:ring-2 focus:ring-themeprimary">
                             <option value="1">1 Second</option><option value="2">2 Seconds</option><option value="3">3 Seconds</option><option value="5">5 Seconds</option><option value="10">10 Seconds</option>
                         </select>
                         <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-[var(--text-settings-muted)]">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
                         </div>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center">
+                    <div><h3 class="font-bold text-[var(--text-settings)] text-lg">When Closing the Window</h3><p class="text-sm text-[var(--text-settings-muted)]">Keep running in the system tray so limits stay managed.</p></div>
+                    <div class="relative inline-block w-56 flex-shrink-0 ml-4">
+                        <select id="closeBehaviorSelect" class="w-full appearance-none px-4 py-3 pr-10 bg-themebg text-[var(--text-settings)] rounded-xl font-bold outline-none cursor-pointer text-base border border-themeborder focus:ring-2 focus:ring-themeprimary">
+                            <option value="ask">Ask Every Time</option><option value="tray">Minimise to Tray</option><option value="quit">Quit DU Limiter</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-[var(--text-settings-muted)]">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center">
+                    <div><h3 class="font-bold text-[var(--text-settings)] text-lg">Backup &amp; Restore</h3><p class="text-sm text-[var(--text-settings-muted)]">All settings, process limits &amp; UFW rules.</p></div>
+                    <div class="flex space-x-2 w-56 flex-shrink-0 ml-4">
+                        <button id="exportConfigBtn" class="flex-1 px-3 py-3 rounded-xl font-bold text-sm bg-themebg text-[var(--text-settings)] border border-themeborder hover:border-themeprimary hover:text-themeprimary transition">Export</button>
+                        <button id="importConfigBtn" class="flex-1 px-3 py-3 rounded-xl font-bold text-sm bg-themebg text-[var(--text-settings)] border border-themeborder hover:border-themeprimary hover:text-themeprimary transition">Import</button>
                     </div>
                 </div>
                 <div class="flex justify-between items-center">
@@ -383,6 +401,32 @@
                     <span>DU Limiter v<span class="app-version">1.0.0</span></span>
                     <span><a class="ext-link" data-link="repo">GitHub</a> · <a class="ext-link" data-link="issues">Report a Bug</a> · <a class="ext-link" data-link="profile">@xXSalamanderXx</a></span>
                 </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Missing Dependencies Screen -->
+    <div id="depsModal" class="fixed inset-0 bg-black/80 z-[150] hidden items-center justify-center">
+        <div class="bg-themecard w-[46rem] max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl p-8 border border-themeborder border-t-[8px] border-t-[var(--c-amber)]">
+            <div class="flex items-center space-x-4 mb-2">
+                <div class="p-3 rounded-full" style="background-color: color-mix(in srgb, var(--c-amber) 20%, transparent); color: var(--c-amber);">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                </div>
+                <div>
+                    <h2 class="text-2xl font-extrabold text-[var(--text-settings)]">Some Dependencies Are Missing</h2>
+                    <p id="depsDistro" class="text-sm font-bold text-[var(--text-settings-muted)]"></p>
+                </div>
+            </div>
+            <p class="text-base text-[var(--text-settings-muted)] mb-5">DU Limiter needs a few system tools to work. Open a terminal, then copy &amp; paste the commands below.</p>
+            <ul id="depsList" class="mb-6 space-y-1.5"></ul>
+            <div id="depsSteps" class="space-y-4 mb-6"></div>
+            <div class="bg-themebg rounded-xl p-5 border border-themeborder text-center">
+                <p class="text-base font-bold text-[var(--text-settings)] mb-4">Once these steps are complete, restart the program.</p>
+                <button id="depsRestartBtn" class="bg-themeprimary hover:bg-themehover text-themeptext font-extrabold px-8 py-3.5 rounded-xl shadow-md transition text-lg">Restart DU Limiter</button>
+            </div>
+            <div class="text-center mt-4">
+                <button id="depsContinueBtn" class="text-sm font-bold text-[var(--text-settings-muted)] hover:text-themeprimary underline transition">Continue anyway</button>
             </div>
         </div>
     </div>

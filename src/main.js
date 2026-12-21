@@ -1,11 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, Menu, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, Notification, dialog, shell, clipboard, nativeImage, net } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const { version: APP_VERSION } = require('../package.json');
+const deps = require('./deps');
 
 const LINKS = {
     repo: 'https://github.com/xXSalamanderXx/du-limiter',
@@ -14,6 +15,7 @@ const LINKS = {
     profile: 'https://github.com/xXSalamanderXx',
     support: 'https://buymeacoffee.com/SinZZzz'
 };
+const REPO_SLUG = 'xXSalamanderXx/du-limiter';
 
 const configDir = path.join(app.getPath('appData'), 'du-limiter');
 const configFile = path.join(configDir, 'config.json');
@@ -28,6 +30,15 @@ const backendScript = fs.readFileSync(path.join(__dirname, 'backend.sh'), 'utf8'
 
 // ---------- Startup: blank-window safeguards ----------
 
+/** Restart the app. Inside an AppImage the binary lives in a mount that disappears on exit,
+ *  so the AppImage file itself has to be relaunched. */
+function relaunchApp() {
+    const opts = process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : undefined;
+    app.relaunch(opts);
+    app.releaseSingleInstanceLock();
+    app.exit(0);
+}
+
 // Software rendering fallback: set automatically after a GPU crash, or on request.
 if (process.env.DU_LIMITER_DISABLE_GPU === '1' || fs.existsSync(gpuFlagFile)) {
     app.disableHardwareAcceleration();
@@ -39,16 +50,27 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
+let trayHintShown = false;
+const iconPath = path.join(__dirname, 'assets', 'icon.png');
 
 function showWindow() {
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show();
+}
+
+function focusWindow() {
+    if (!mainWindow || mainWindow.isDestroyed()) { createWindow(); return; }
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
 }
 
 function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1350, height: 950, minWidth: 1000, minHeight: 700,
         title: 'DU Limiter',
-        icon: path.join(__dirname, 'assets', 'icon.png'),
+        icon: iconPath,
         show: false,
         backgroundColor: '#0B0F19',
         webPreferences: {
@@ -64,6 +86,7 @@ function createWindow() {
     // Never leave the user with an invisible/blank window if the first paint is slow.
     const showFallback = setTimeout(showWindow, 2500);
     mainWindow.on('closed', () => { clearTimeout(showFallback); mainWindow = null; });
+    mainWindow.on('close', onWindowClose);
 
     // Recover from a failed load or a crashed renderer instead of staying blank.
     let reloads = 0;
@@ -93,24 +116,170 @@ app.on('child-process-gone', (_e, details) => {
         // rendering for future launches and restart once.
         console.error('GPU process crashed, relaunching with hardware acceleration disabled');
         try { fs.writeFileSync(gpuFlagFile, `GPU process ${details.reason} at ${new Date().toISOString()}\n`); } catch (_) { /* ignore */ }
-        app.relaunch();
-        app.exit(0);
+        relaunchApp();
     }
 });
 
-app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    showWindow();
-    mainWindow.focus();
-});
+// Launching the app again while it sits in the tray brings the window back. This is also
+// the way back on desktops that do not show tray icons.
+app.on('second-instance', focusWindow);
 
 app.whenReady().then(() => {
     createWindow();
+    createTray();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
+app.on('before-quit', () => { isQuitting = true; });
 app.on('window-all-closed', () => app.quit());
+
+function quitApp() {
+    isQuitting = true;
+    app.quit();
+}
+
+// ---------- Close behaviour & system tray ----------
+
+const CLOSE_BEHAVIORS = new Set(['ask', 'tray', 'quit']);
+
+function getCloseBehavior() {
+    const value = readSettings().closeBehavior;
+    return CLOSE_BEHAVIORS.has(value) ? value : 'ask';
+}
+
+function setCloseBehavior(value) {
+    const settings = readSettings();
+    settings.closeBehavior = value;
+    writeSettings(settings);
+    // The renderer keeps its own copy of the settings and saves it as a whole: keep it in step.
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('close-behavior-changed', value);
+}
+
+function hideToTray() {
+    createTray();
+    mainWindow.hide();
+    if (!trayHintShown && Notification.isSupported()) {
+        trayHintShown = true;
+        new Notification({
+            title: 'DU Limiter is still running',
+            body: 'It is in the system tray. Click the tray icon to open it again or quit.',
+            icon: iconPath,
+            silent: true
+        }).show();
+    }
+}
+
+let closePromptOpen = false;
+async function onWindowClose(e) {
+    if (isQuitting) return;
+    const behavior = getCloseBehavior();
+    if (behavior === 'quit') { quitApp(); return; }
+    e.preventDefault();
+    if (behavior === 'tray') { hideToTray(); return; }
+    if (closePromptOpen) return;
+    closePromptOpen = true;
+    try {
+        const { response, checkboxChecked } = await dialog.showMessageBox(mainWindow, {
+            type: 'question',
+            title: 'Close DU Limiter',
+            message: 'Minimise DU Limiter to the system tray, or quit?',
+            detail: 'Keep DU Limiter running in the system tray so your speed limits and blocks stay managed. Firewall (UFW) rules are permanent either way.\n\nYou can change this later in Settings → When Closing the Window.',
+            buttons: ['Minimise to Tray', 'Quit', 'Cancel'],
+            defaultId: 0,
+            cancelId: 2,
+            checkboxLabel: "Don't ask again",
+            checkboxChecked: false
+        });
+        if (response === 2) return;
+        const choice = response === 0 ? 'tray' : 'quit';
+        if (checkboxChecked) setCloseBehavior(choice);
+        if (choice === 'tray') hideToTray(); else quitApp();
+    } finally {
+        closePromptOpen = false;
+    }
+}
+
+function createTray() {
+    if (tray) return;
+    try {
+        const image = nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32, quality: 'best' });
+        tray = new Tray(image);
+    } catch (err) {
+        console.error('System tray is unavailable:', err.message);
+        return;
+    }
+    tray.setToolTip('DU Limiter');
+    tray.setContextMenu(Menu.buildFromTemplate([
+        { label: 'Open DU Limiter', click: focusWindow },
+        { type: 'separator' },
+        { label: 'Check for Updates', click: () => checkForUpdates() },
+        { label: 'About', click: showAbout },
+        { label: 'Support Me ❤️', click: openSupport },
+        { type: 'separator' },
+        { label: 'Quit DU Limiter', click: quitApp }
+    ]));
+    // Some desktops (e.g. KDE) send a left click instead of opening the menu.
+    tray.on('click', focusWindow);
+}
+
+function openSupport() {
+    focusWindow();
+    send('open-support-modal');
+}
+
+async function showAbout() {
+    const options = {
+        type: 'info',
+        title: 'About DU Limiter',
+        buttons: ['OK', 'Open GitHub'],
+        defaultId: 0,
+        message: `DU Limiter\nVersion ${APP_VERSION}`,
+        detail: `Advanced, visual network shaping & firewall management for Linux.\nCreated by xXSalamanderXx 👨‍💻\n${LINKS.repo}\n\n⚠️ DISCLAIMER:\nThis application integrates directly with kernel routing (tc, cgroups, iptables, ufw). The creator is not liable for unintended network disruptions.`
+    };
+    const parent = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null;
+    const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+    if (response === 1) shell.openExternal(LINKS.repo);
+}
+
+// ---------- Update check ----------
+
+function compareVersions(a, b) {
+    const pa = String(a).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0);
+    const pb = String(b).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+    return 0;
+}
+
+async function checkForUpdates() {
+    const parent = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null;
+    const box = (opts) => (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
+    try {
+        const res = await net.fetch(`https://api.github.com/repos/${REPO_SLUG}/releases/latest`, {
+            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'du-limiter' }
+        });
+        if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+        const latest = String((await res.json()).tag_name || '').replace(/^v/, '');
+        if (!latest) throw new Error('No release found');
+        if (compareVersions(latest, APP_VERSION) > 0) {
+            const { response } = await box({
+                type: 'info', title: 'Update Available',
+                message: `DU Limiter ${latest} is available.`,
+                detail: `You have version ${APP_VERSION}. Download the new AppImage from the releases page.`,
+                buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1
+            });
+            if (response === 0) shell.openExternal(LINKS.releases);
+        } else {
+            await box({ type: 'info', title: 'No Updates', message: "You're up to date.", detail: `DU Limiter ${APP_VERSION} is the latest version.`, buttons: ['OK'] });
+        }
+    } catch (err) {
+        const { response } = await box({
+            type: 'warning', title: 'Update Check Failed',
+            message: 'Could not check for updates.', detail: `${err.message}\n\nYou can check the releases page instead.`,
+            buttons: ['Open Releases Page', 'Close'], defaultId: 0, cancelId: 1
+        });
+        if (response === 0) shell.openExternal(LINKS.releases);
+    }
+}
 
 // ---------- Menu ----------
 
@@ -123,44 +292,10 @@ function buildMenu() {
         {
             label: '📁 File',
             submenu: [
-                {
-                    label: '📤 Export Settings',
-                    click: async () => {
-                        const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-                            title: 'Export DU Limiter Settings',
-                            defaultPath: path.join(app.getPath('downloads'), 'du-limiter-config.json'),
-                            filters: [{ name: 'JSON Files', extensions: ['json'] }]
-                        });
-                        if (canceled || !filePath) return;
-                        try {
-                            fs.writeFileSync(filePath, JSON.stringify(readSettings(), null, 2));
-                            dialog.showMessageBox(mainWindow, { type: 'info', title: 'Success', message: 'Settings exported successfully.' });
-                        } catch (err) {
-                            dialog.showErrorBox('Export failed', err.message);
-                        }
-                    }
-                },
-                {
-                    label: '📥 Import Settings',
-                    click: async () => {
-                        const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-                            title: 'Import DU Limiter Settings',
-                            filters: [{ name: 'JSON Files', extensions: ['json'] }],
-                            properties: ['openFile']
-                        });
-                        if (canceled || !filePaths || !filePaths.length) return;
-                        try {
-                            const data = JSON.parse(fs.readFileSync(filePaths[0], 'utf8'));
-                            if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('The file is not a DU Limiter settings file.');
-                            writeSettings(data);
-                            send('config-imported');
-                        } catch (err) {
-                            dialog.showErrorBox('Import failed', `Could not import settings:\n${err.message}`);
-                        }
-                    }
-                },
+                { label: '📤 Export Configuration…', click: () => exportConfig() },
+                { label: '📥 Import Configuration…', click: () => importConfig() },
                 { type: 'separator' },
-                { label: '❌ Quit', role: 'quit' }
+                { label: '❌ Quit', accelerator: 'CmdOrCtrl+Q', click: quitApp }
             ]
         },
         {
@@ -181,30 +316,17 @@ function buildMenu() {
                 { type: 'separator' },
                 { label: '🐙 GitHub Repository', click: () => shell.openExternal(LINKS.repo) },
                 { label: '🐞 Report a Bug', click: () => shell.openExternal(LINKS.issues) },
-                { label: '⬇️ Check for Updates', click: () => shell.openExternal(LINKS.releases) },
+                { label: '⬇️ Check for Updates', click: () => checkForUpdates() },
                 { label: '👨‍💻 xXSalamanderXx on GitHub', click: () => shell.openExternal(LINKS.profile) },
                 { type: 'separator' },
                 {
                     label: '📖 How to Use',
                     click: () => dialog.showMessageBox(mainWindow, {
                         type: 'info', title: 'How to Use',
-                        message: 'LIMITS TAB:\nSelect an adapter, set download/upload limits for a process, and toggle it active.\n\nFIREWALL TAB:\nManage global UFW rules, default routing policies, and quickly block complete adapters or local subnets.\n\nNOTE: System firewall and limiter changes require root authentication via pkexec.'
+                        message: 'LIMITS TAB:\nSelect an adapter, set download/upload limits for a process, and toggle it active.\n\nFIREWALL TAB:\nManage global UFW rules, default routing policies, and quickly block complete adapters or local subnets.\n\nSYSTEM TRAY:\nClosing the window can minimise DU Limiter to the system tray so it keeps running. Choose the close behaviour in Settings.\n\nBACKUP:\nFile → Export/Import Configuration saves and restores all settings, process limits and UFW firewall rules.\n\nNOTE: System firewall and limiter changes require root authentication via pkexec.'
                     })
                 },
-                {
-                    label: '💡 About',
-                    click: async () => {
-                        const { response } = await dialog.showMessageBox(mainWindow, {
-                            type: 'info',
-                            title: 'About DU Limiter',
-                            buttons: ['OK', 'Open GitHub'],
-                            defaultId: 0,
-                            message: `DU Limiter\nVersion ${APP_VERSION}`,
-                            detail: `Advanced, visual network shaping & firewall management for Linux.\nCreated by xXSalamanderXx 👨‍💻\n${LINKS.repo}\n\n⚠️ DISCLAIMER:\nThis application integrates directly with kernel routing (tc, cgroups, iptables, ufw). The creator is not liable for unintended network disruptions.`
-                        });
-                        if (response === 1) shell.openExternal(LINKS.repo);
-                    }
-                }
+                { label: '💡 About', click: showAbout }
             ]
         }
     ]);
@@ -282,12 +404,7 @@ ipcMain.handle('get-processes', () => new Promise((resolve) => {
     });
 }));
 
-ipcMain.handle('check-ufw', async () => {
-    for (const dir of ['/usr/sbin', '/sbin', '/usr/local/sbin', '/usr/bin', '/bin']) {
-        try { await fs.promises.access(path.join(dir, 'ufw'), fs.constants.X_OK); return true; } catch (_) { /* next */ }
-    }
-    return false;
-});
+ipcMain.handle('check-ufw', () => ufwInstalled());
 
 // ---------- Privileged operations (pkexec) ----------
 
@@ -352,8 +469,207 @@ ipcMain.handle('run-ufw', async (_e, commands) => {
     if (!Array.isArray(commands) || commands.length === 0) return { success: false, stdout: '', stderr: 'No firewall commands given.' };
     const bad = commands.find(c => !validateUfwCommand(c));
     if (bad !== undefined) return { success: false, stdout: '', stderr: `Rejected unsafe firewall command: ${bad}` };
-    const script = `export PATH=${SAFE_PATH}\nstatus=0\n${commands.map(c => (c.endsWith('|| true') ? c : `${c} || status=1`)).join('\n')}\nexit $status\n`;
-    return runAsRoot(script);
+    return runUfwCommands(commands);
 });
 
 ipcMain.handle('ufw-status', () => runAsRoot(`export PATH=${SAFE_PATH}\nufw status numbered && echo '---SPLIT---' && ufw status verbose\n`));
+
+async function runUfwCommands(commands) {
+    const script = `export PATH=${SAFE_PATH}\nstatus=0\n${commands.map(c => (c.endsWith('|| true') ? c : `${c} || status=1`)).join('\n')}\nexit $status\n`;
+    return runAsRoot(script);
+}
+
+// ---------- Dependencies ----------
+
+ipcMain.handle('check-dependencies', () => deps.checkDependencies());
+ipcMain.handle('copy-text', (_e, text) => { if (typeof text === 'string' && text.length < 10000) clipboard.writeText(text); });
+ipcMain.handle('restart-app', () => relaunchApp());
+ipcMain.handle('set-close-behavior', (_e, value) => { if (CLOSE_BEHAVIORS.has(value)) setCloseBehavior(value); });
+
+// ---------- Export / import of the whole configuration ----------
+//
+// File format: { app: 'du-limiter', format: 2, version, exportedAt, settings, firewall }
+// firewall = { active, defaults: { incoming, outgoing, routed }, rules: ['ufw allow 22/tcp', ...] } or null.
+// A plain settings object (exports from 1.0.0) is still accepted.
+
+const POLICY_NAMES = { DROP: 'deny', ACCEPT: 'allow', REJECT: 'reject' };
+const POLICIES = new Set(['allow', 'deny', 'reject']);
+
+const ufwInstalled = () => deps.findBinary('ufw');
+
+/** Rules as `ufw ...` commands, from `ufw show added`. Comments are dropped (quotes are not
+ *  allowed in commands that run as root); anything else that is not safe is reported as skipped. */
+function parseAddedRules(text) {
+    const rules = [];
+    const skipped = [];
+    for (const raw of text.split('\n')) {
+        const line = raw.trim();
+        if (!line.startsWith('ufw ')) continue;
+        const cmd = line.replace(/\s+comment\s+'(?:[^'\\]|\\.)*'\s*$/, '');
+        if (validateUfwCommand(cmd) && !/\|\|/.test(cmd)) rules.push(cmd); else skipped.push(line);
+    }
+    return { rules, skipped };
+}
+
+async function readFirewallState() {
+    if (!ufwInstalled()) return { firewall: null, note: 'UFW is not installed.' };
+    const res = await runAsRoot(`export PATH=${SAFE_PATH}
+echo '---STATUS---'; ufw status
+echo '---ADDED---'; ufw show added
+echo '---DEFAULTS---'; grep -E '^DEFAULT_(INPUT|OUTPUT|FORWARD)_POLICY=' /etc/default/ufw || true
+`);
+    if (!res.success) return { firewall: null, note: res.stderr };
+    const section = (name) => (res.stdout.split(`---${name}---`)[1] || '').split(/---[A-Z]+---/)[0];
+    const policy = (key) => {
+        const m = section('DEFAULTS').match(new RegExp(`^DEFAULT_${key}_POLICY="?([A-Z]+)"?`, 'm'));
+        return m ? POLICY_NAMES[m[1]] || null : null;
+    };
+    const { rules, skipped } = parseAddedRules(section('ADDED'));
+    return {
+        firewall: {
+            active: /Status:\s*active/.test(section('STATUS')),
+            defaults: { incoming: policy('INPUT'), outgoing: policy('OUTPUT'), routed: policy('FORWARD') },
+            rules
+        },
+        skipped
+    };
+}
+
+function dialogParent() {
+    return mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null;
+}
+const messageBox = (opts) => (dialogParent() ? dialog.showMessageBox(dialogParent(), opts) : dialog.showMessageBox(opts));
+
+async function exportConfig() {
+    const opts = {
+        title: 'Export DU Limiter Configuration',
+        defaultPath: path.join(app.getPath('downloads'), `du-limiter-config-${new Date().toISOString().slice(0, 10)}.json`),
+        filters: [{ name: 'JSON Files', extensions: ['json'] }]
+    };
+    const { canceled, filePath } = dialogParent() ? await dialog.showSaveDialog(dialogParent(), opts) : await dialog.showSaveDialog(opts);
+    if (canceled || !filePath) return { success: false, canceled: true };
+
+    // Reading the firewall needs root: one password prompt.
+    const fw = await readFirewallState();
+    const data = {
+        app: 'du-limiter',
+        format: 2,
+        version: APP_VERSION,
+        exportedAt: new Date().toISOString(),
+        settings: readSettings(),
+        firewall: fw.firewall
+    };
+    try {
+        fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+    } catch (err) {
+        dialog.showErrorBox('Export failed', err.message);
+        return { success: false };
+    }
+    const lines = ['App settings, themes and process limits were exported.'];
+    if (fw.firewall) lines.push(`Firewall: ${fw.firewall.rules.length} rule(s), default policies and on/off state were exported.`);
+    else lines.push(`Firewall rules were NOT included: ${fw.note}`);
+    if (fw.skipped && fw.skipped.length) lines.push(`\nSkipped ${fw.skipped.length} rule(s) that cannot be restored automatically:\n${fw.skipped.join('\n')}`);
+    await messageBox({ type: fw.firewall ? 'info' : 'warning', title: 'Export Complete', message: 'Configuration exported.', detail: `${lines.join('\n')}\n\n${filePath}` });
+    return { success: true };
+}
+
+function validFirewall(fw) {
+    if (!fw || typeof fw !== 'object' || Array.isArray(fw)) return null;
+    const rules = Array.isArray(fw.rules) ? fw.rules.filter(r => typeof r === 'string' && validateUfwCommand(r) && !/\|\|/.test(r)) : [];
+    const defaults = {};
+    for (const dir of ['incoming', 'outgoing', 'routed']) {
+        const v = fw.defaults && fw.defaults[dir];
+        if (POLICIES.has(v)) defaults[dir] = v;
+    }
+    return { active: fw.active === true, defaults, rules, invalid: Array.isArray(fw.rules) ? fw.rules.length - rules.length : 0 };
+}
+
+async function importConfig() {
+    const opts = { title: 'Import DU Limiter Configuration', filters: [{ name: 'JSON Files', extensions: ['json'] }], properties: ['openFile'] };
+    const { canceled, filePaths } = dialogParent() ? await dialog.showOpenDialog(dialogParent(), opts) : await dialog.showOpenDialog(opts);
+    if (canceled || !filePaths || !filePaths.length) return { success: false, canceled: true };
+
+    let settings;
+    let firewall = null;
+    try {
+        const data = JSON.parse(fs.readFileSync(filePaths[0], 'utf8'));
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('The file is not a DU Limiter configuration file.');
+        if (data.app === 'du-limiter') {
+            settings = data.settings;
+            firewall = validFirewall(data.firewall);
+        } else {
+            settings = data; // 1.0.0 export: settings only
+        }
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('The file has no valid settings.');
+    } catch (err) {
+        dialog.showErrorBox('Import failed', `Could not import the configuration:\n${err.message}`);
+        return { success: false };
+    }
+
+    let fwMode = 'none';
+    if (firewall) {
+        const d = firewall.defaults;
+        const summary = [
+            `Firewall rules: ${firewall.rules.length}`,
+            `Default policy: incoming ${d.incoming || '?'}, outgoing ${d.outgoing || '?'}${d.routed ? `, routed ${d.routed}` : ''}`,
+            `Firewall was: ${firewall.active ? 'ACTIVE' : 'inactive'}`
+        ];
+        if (firewall.invalid) summary.push(`${firewall.invalid} unsafe/invalid rule(s) in the file will be ignored.`);
+        const { response } = await messageBox({
+            type: 'question',
+            title: 'Import Configuration',
+            message: 'This file also contains UFW firewall settings. How should they be imported?',
+            detail: `${summary.join('\n')}\n\n• Replace: resets UFW (it keeps a backup of the old rules in /etc/ufw), then restores the policies, rules and on/off state from the file.\n• Add Missing Rules: keeps your current firewall and only adds rules from the file that you don't have.\n• App Settings Only: leaves the firewall untouched.\n\nApp settings, themes and process limits are imported in every case.`,
+            buttons: ['Replace Firewall', 'Add Missing Rules', 'App Settings Only', 'Cancel'],
+            defaultId: 1,
+            cancelId: 3
+        });
+        if (response === 3) return { success: false, canceled: true };
+        fwMode = ['replace', 'merge', 'none'][response];
+    } else {
+        const { response } = await messageBox({
+            type: 'question', title: 'Import Configuration',
+            message: 'Import this configuration?',
+            detail: 'Your current app settings, theme and saved process limits will be replaced. The file has no firewall settings, so UFW is not changed.',
+            buttons: ['Import', 'Cancel'], defaultId: 0, cancelId: 1
+        });
+        if (response === 1) return { success: false, canceled: true };
+    }
+
+    let fwResult = null;
+    if (fwMode !== 'none') {
+        if (!ufwInstalled()) {
+            fwResult = { success: false, stderr: 'UFW is not installed, so the firewall settings were not imported.' };
+        } else {
+            const cmds = [];
+            if (fwMode === 'replace') {
+                cmds.push('ufw --force reset');
+                const d = firewall.defaults;
+                if (d.incoming) cmds.push(`ufw default ${d.incoming} incoming`);
+                if (d.outgoing) cmds.push(`ufw default ${d.outgoing} outgoing`);
+                if (d.routed) cmds.push(`ufw default ${d.routed} routed || true`);
+            }
+            cmds.push(...firewall.rules);
+            if (fwMode === 'replace' && firewall.active) cmds.push('ufw --force enable');
+            fwResult = cmds.length ? await runUfwCommands(cmds) : { success: true };
+        }
+    }
+
+    try {
+        writeSettings(settings);
+    } catch (err) {
+        dialog.showErrorBox('Import failed', err.message);
+        return { success: false };
+    }
+    send('config-imported');
+
+    if (fwResult && !fwResult.success) {
+        await messageBox({ type: 'warning', title: 'Import Finished With Errors', message: 'App settings were imported, but the firewall could not be fully restored.', detail: fwResult.stderr });
+    } else {
+        await messageBox({ type: 'info', title: 'Import Complete', message: 'Configuration imported.', detail: fwMode === 'none' ? 'App settings were restored.' : 'App settings and firewall were restored.' });
+    }
+    return { success: true };
+}
+
+ipcMain.handle('export-config', () => exportConfig());
+ipcMain.handle('import-config', () => importConfig());

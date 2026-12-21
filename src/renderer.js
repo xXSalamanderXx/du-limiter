@@ -4,7 +4,7 @@
 const FONT_SIZES = { 'tiny': '12px', 'small': '14px', 'medium': '16px', 'large': '18px', 'massive': '22px' };
 const GRAPH_POINTS = 50;
 
-let currentSettings = { theme: 'dark', fontSize: 'medium', hideGraphs: false, refreshInterval: '1', autoSave: true, sortColumn: 'name', sortDirection: 'asc' };
+let currentSettings = { theme: 'dark', fontSize: 'medium', hideGraphs: false, refreshInterval: '1', autoSave: true, sortColumn: 'name', sortDirection: 'asc', closeBehavior: 'ask' };
 let processesData = [];
 let speedHistory = [];
 let sortConfig = { column: 'name', direction: 'asc' };
@@ -51,8 +51,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.fontSize = FONT_SIZES[currentSettings.fontSize] || '16px';
 
         setupSettingsModal(); setupSupportModal(); setupTabs(); setupLinks(); setupConfirmModal();
-        setupProcessTable(); setupFirewallModule(); setupGraph();
+        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen();
         window.api.onConfigImported(() => location.reload());
+        window.api.onCloseBehaviorChanged((value) => {
+            currentSettings.closeBehavior = value;
+            $('closeBehaviorSelect').value = value;
+        });
         window.api.getAppInfo().then(info => {
             document.querySelectorAll('.app-version').forEach(el => { el.textContent = info.version; });
         });
@@ -67,6 +71,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         $('refreshIntervalSelect').value = currentSettings.refreshInterval;
         $('themeSelect').value = currentSettings.theme;
         $('fontSizeSelect').value = currentSettings.fontSize;
+        $('closeBehaviorSelect').value = ['ask', 'tray', 'quit'].includes(currentSettings.closeBehavior) ? currentSettings.closeBehavior : 'ask';
 
         document.querySelectorAll('th[data-sort]').forEach(th => {
             th.classList.remove('sort-asc', 'sort-desc');
@@ -92,6 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             await Promise.all([loadInterfaces(), loadProcesses()]);
         });
         setupLiveSpeedInterval();
+        checkDependencies();
     } catch (err) {
         console.error('Startup failed:', err);
         showToast('Startup error', String(err && err.message || err), true);
@@ -483,10 +489,10 @@ function showConfirm(title, message, btnStyle, btnText, onConfirm, onCancel) {
     $('confirmMessage').innerText = message;
     const btn = $('confirmProceedBtn');
     if (!btnStyle.includes('border:')) {
-        btn.className = `px-6 py-3 rounded-xl font-bold text-white text-base shadow-md hover:opacity-90 transition ${btnStyle}`;
+        btn.className = `px-6 py-3 rounded-xl font-bold text-base shadow-md hover:opacity-90 transition ${btnStyle}`;
         btn.removeAttribute('style');
     } else {
-        btn.className = 'px-6 py-3 rounded-xl font-bold text-white text-base shadow-md hover:opacity-90 transition';
+        btn.className = 'px-6 py-3 rounded-xl font-bold text-base shadow-md hover:opacity-90 transition';
         btn.setAttribute('style', btnStyle);
     }
     btn.innerText = btnText;
@@ -732,7 +738,7 @@ function setupProcessTable() {
         if (toggle.checked) {
             if (!iface) { toggle.checked = false; showToast('Error', 'Select Network Adapter!', true); return; }
             const v = (f) => tr.querySelector(`[data-field="${f}"]`).value;
-            showConfirm('Apply Limit?', `Limiting Process: ${proc.name}\nDL: ${v('dl') || '∞'} ${v('dlUnit')}\nUL: ${v('ul') || '∞'} ${v('ulUnit')}\nAdapter: ${iface}`, 'bg-[var(--c-active)] text-white border-none', 'Enable Limit',
+            showConfirm('Apply Limit?', `Limiting Process: ${proc.name}\nDL: ${v('dl') || '∞'} ${v('dlUnit')}\nUL: ${v('ul') || '∞'} ${v('ulUnit')}\nAdapter: ${iface}`, 'bg-[var(--c-active)] text-[var(--c-active-text)] border-none', 'Enable Limit',
                 async () => {
                     const s = readRow(tr, proc);
                     showToast('Applying Limiter...');
@@ -772,7 +778,7 @@ function setupProcessTable() {
         const { tr, proc } = ctx;
         const isBlk = !(procSetting(proc) || {}).blocked;
         showConfirm(`${isBlk ? 'Block' : 'Unblock'} Connection?`, `Are you sure you want to ${isBlk ? 'block' : 'unblock'} all internet access for ${proc.name}?`,
-            isBlk ? 'bg-[var(--c-red)] text-white border-none' : 'bg-[var(--c-green)] text-white border-none', isBlk ? 'Yes, Block It' : 'Yes, Unblock',
+            isBlk ? 'bg-[var(--c-red)] text-[var(--c-red-text)] border-none' : 'bg-[var(--c-green)] text-[var(--c-green-text)] border-none', isBlk ? 'Yes, Block It' : 'Yes, Unblock',
             async () => {
                 showToast(`${isBlk ? 'Blocking' : 'Unblocking'}...`);
                 try {
@@ -819,7 +825,7 @@ function resetAll() {
         async () => {
             showToast('Resetting Process Limits...', 'Removing active process rules.');
             try { await resetAllRules(); } catch (err) { showToast('Reset failed', String(err), true); return; }
-            const keep = ['theme', 'fontSize', 'hideGraphs', 'refreshInterval', 'autoSave', 'lastInterface', 'sortColumn', 'sortDirection'];
+            const keep = ['theme', 'fontSize', 'hideGraphs', 'refreshInterval', 'autoSave', 'lastInterface', 'sortColumn', 'sortDirection', 'closeBehavior', 'depsDismissed'];
             currentSettings = Object.fromEntries(keep.filter(k => k in currentSettings).map(k => [k, currentSettings[k]]));
             await saveSettings();
             renderTable();
@@ -881,6 +887,13 @@ function setupSettingsModal() {
         saveSettings();
     });
     $('refreshIntervalSelect').addEventListener('change', (e) => { currentSettings.refreshInterval = e.target.value; saveSettings(); setupLiveSpeedInterval(); });
+    $('closeBehaviorSelect').addEventListener('change', (e) => { currentSettings.closeBehavior = e.target.value; saveSettings(); });
+
+    $('exportConfigBtn').addEventListener('click', async () => {
+        await saveSettings(); // the export reads the saved file
+        await window.api.exportConfig();
+    });
+    $('importConfigBtn').addEventListener('click', () => window.api.importConfig());
 
     $('purgeSettingsBtn').addEventListener('click', () => {
         cls();
@@ -893,4 +906,59 @@ function setupSettingsModal() {
                 location.reload();
             });
     });
+}
+
+// ------------- DEPENDENCY CHECK -------------
+let depsInfo = null;
+
+function setupDependencyScreen() {
+    const modal = $('depsModal');
+    $('depsRestartBtn').addEventListener('click', () => window.api.restartApp());
+    $('depsContinueBtn').addEventListener('click', () => {
+        // Optional tools (UFW) are not asked about again once dismissed; required ones are.
+        currentSettings.depsDismissed = depsInfo ? depsInfo.missingOptional : [];
+        saveSettings();
+        modal.classList.add('hidden'); modal.classList.remove('flex');
+    });
+    $('depsSteps').addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-copy]');
+        if (!btn) return;
+        await window.api.copyText(btn.dataset.copy);
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+    });
+}
+
+async function checkDependencies() {
+    try {
+        depsInfo = await window.api.checkDependencies();
+    } catch (err) {
+        console.error('Dependency check failed:', err);
+        return;
+    }
+    const ufwStep = depsInfo.distro.pm ? { apt: 'sudo apt install -y ufw', dnf: 'sudo dnf install -y ufw', pacman: 'sudo pacman -S --needed ufw', zypper: 'sudo zypper install -y ufw' }[depsInfo.distro.pm] : 'Install the "ufw" package';
+    $('ufwInstallCmd').textContent = ufwStep;
+
+    const dismissed = Array.isArray(currentSettings.depsDismissed) ? currentSettings.depsDismissed : [];
+    const newOptional = depsInfo.missingOptional.filter(id => !dismissed.includes(id));
+    if (!depsInfo.missingRequired.length && !newOptional.length) return;
+
+    $('depsDistro').textContent = `Detected: ${depsInfo.distro.name}`;
+    $('depsList').innerHTML = depsInfo.items.map(i => `
+        <li class="flex items-start space-x-3 text-sm">
+            <span class="font-extrabold w-5 text-center" style="color: var(${i.ok ? '--c-green' : (i.required ? '--c-red' : '--c-amber')})">${i.ok ? '✓' : '✗'}</span>
+            <span><span class="font-bold text-[var(--text-settings)]">${escapeHtml(i.name)}</span>${i.required ? '' : ' <span class="text-xs font-bold uppercase" style="color: var(--c-amber)">optional</span>'}
+            <span class="text-[var(--text-settings-muted)]"> · ${escapeHtml(i.purpose)}</span></span>
+        </li>`).join('');
+    $('depsSteps').innerHTML = depsInfo.steps.map((step, n) => `
+        <div>
+            <p class="text-sm font-bold text-[var(--text-settings)] mb-1.5">${n + 1}. ${escapeHtml(step.title)}</p>
+            ${step.command ? `
+            <div class="flex items-stretch bg-black/30 border border-themeborder rounded-lg overflow-hidden">
+                <code class="flex-1 px-4 py-3 font-mono text-sm text-themetext select-all break-all">${escapeHtml(step.command)}</code>
+                <button data-copy="${escapeHtml(step.command)}" class="px-4 text-sm font-bold bg-themeprimary text-themeptext hover:bg-themehover transition w-24">Copy</button>
+            </div>` : `<p class="text-sm text-[var(--text-settings-muted)] whitespace-pre-wrap">${escapeHtml(step.text)}</p>`}
+        </div>`).join('');
+    const modal = $('depsModal');
+    modal.classList.remove('hidden'); modal.classList.add('flex');
 }

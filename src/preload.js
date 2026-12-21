@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // Re-registering after a page reload must not stack duplicate listeners.
 function listen(channel, callback) {
     ipcRenderer.removeAllListeners(channel);
-    ipcRenderer.on(channel, () => callback());
+    ipcRenderer.on(channel, (_e, ...args) => callback(...args));
 }
 
 async function applyLimits(jobs) {
@@ -28,6 +28,13 @@ contextBridge.exposeInMainWorld('api', {
     runUfw: (commands) => ipcRenderer.invoke('run-ufw', commands),
     ufwStatus: () => ipcRenderer.invoke('ufw-status'),
     openLink: (key) => ipcRenderer.invoke('open-link', key),
+    checkDependencies: () => ipcRenderer.invoke('check-dependencies'),
+    copyText: (text) => ipcRenderer.invoke('copy-text', text),
+    restartApp: () => ipcRenderer.invoke('restart-app'),
+    setCloseBehavior: (value) => ipcRenderer.invoke('set-close-behavior', value),
+    exportConfig: () => ipcRenderer.invoke('export-config'),
+    importConfig: () => ipcRenderer.invoke('import-config'),
+    onCloseBehaviorChanged: (callback) => listen('close-behavior-changed', callback),
     onConfigImported: (callback) => listen('config-imported', callback),
     onOpenSupportModal: (callback) => listen('open-support-modal', callback)
 });

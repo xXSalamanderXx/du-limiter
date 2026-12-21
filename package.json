@@ -20,7 +20,7 @@
     "build:assets": "node scripts/build-assets.js",
     "start": "npm run build:assets && electron .",
     "dist": "npm run build:assets && electron-builder --linux --publish never",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js && node --check src/themes.js && bash -n src/backend.sh",
+    "check": "node --check src/main.js && node --check src/deps.js && node --check src/preload.js && node --check src/renderer.js && node --check src/themes.js && bash -n src/backend.sh",
     "release:patch": "npm version patch -m \"Release v%s\" && git push --follow-tags",
     "release:minor": "npm version minor -m \"Release v%s\" && git push --follow-tags",
     "release:major": "npm version major -m \"Release v%s\" && git push --follow-tags",
