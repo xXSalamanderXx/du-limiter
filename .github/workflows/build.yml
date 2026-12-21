@@ -43,6 +43,10 @@ jobs:
             exit 1
           fi
 
+      - name: Release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/changelog.js notes "$GITHUB_REF_NAME" > release-notes.md
+
       - name: Build AppImage
         run: npm run dist
 
@@ -58,5 +62,6 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           name: DU Limiter ${{ github.ref_name }}
+          body_path: release-notes.md
           files: dist/*.AppImage
           generate_release_notes: true

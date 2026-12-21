@@ -81,7 +81,7 @@ That's it: `npm run dist` compiles the CSS, bundles the font, and packages the A
 
 ## Releasing a new version
 
-Repo owner? Releasing is one command. See [more-info.md](more-info.md) for the full steps.
+Repo owner? Releasing is one command. See [more-info.md](more-info.md) for the full steps. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Troubleshooting
 

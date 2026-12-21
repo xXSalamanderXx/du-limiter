@@ -24,7 +24,8 @@
     "release:patch": "npm version patch -m \"Release v%s\" && git push --follow-tags",
     "release:minor": "npm version minor -m \"Release v%s\" && git push --follow-tags",
     "release:major": "npm version major -m \"Release v%s\" && git push --follow-tags",
-    "preversion": "npm run check"
+    "preversion": "npm run check && node scripts/changelog.js check",
+    "version": "node scripts/changelog.js stamp && git add CHANGELOG.md"
   },
   "devDependencies": {
     "@fontsource-variable/inter": "^5.2.8",
