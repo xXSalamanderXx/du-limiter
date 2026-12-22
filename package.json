@@ -1,7 +1,7 @@
 {
   "name": "du-limiter",
   "productName": "DU Limiter",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Modern, visual network speed limiter and firewall manager for Linux.",
   "main": "src/main.js",
   "desktopName": "du-limiter.desktop",
