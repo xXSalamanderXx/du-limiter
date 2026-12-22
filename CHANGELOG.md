@@ -5,6 +5,8 @@ as the release notes.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
 ### ✨ Highlights
 
 - 🛡️ **A shield shows how safe you are**: exposed, protected or in full lockdown.
@@ -264,7 +266,8 @@ Alongside LAN, SMB and SSH you can now allow or block:
 - 🔗 Links to GitHub, bug reports and releases inside the app.
 - 📦 Automated AppImage builds and releases with GitHub Actions.
 
-[Unreleased]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.2.0...v1.3.0
