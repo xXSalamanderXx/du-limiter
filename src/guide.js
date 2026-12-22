@@ -53,7 +53,7 @@ const INFO = {
     },
     'svc-lan': {
         title: 'Local Network (LAN)',
-        about: 'Every device on private home or office addresses, such as your other PCs, phones, TVs and NAS. This covers all ports at once.',
+        about: 'Every device on private home or office addresses, such as your other PCs, phones, TVs and NAS. This covers all ports at once.\n\nAllowing it already includes File Sharing, Plex / Jellyfin, Remote Desktop, Printer Sharing, Steam Remote Play and KDE Connect, so those cards turn grey. You can still press Block on one of them to keep just that service closed.\n\nSSH and Web Server stay separate, because their cards open them to everyone and not only to your local network.',
         allow: 'You trust every device on your network and want sharing, casting, Plex/Jellyfin, printers and LAN games to just work.',
         block: 'You use public, hotel, school or shared Wi-Fi, or have devices you do not trust. Blocking can also stop other devices from reaching anything you share.',
         tip: 'At home, allowing only the services you need (the other cards) is safer than Allow All. Public Wi-Fi uses these addresses too, so remember to switch back when travelling.'
@@ -95,7 +95,7 @@ const INFO = {
         about: 'Lets Docker containers connect to programs running directly on this computer, for example a container using a database or web app on the host through host.docker.internal.',
         allow: 'A container needs to reach something on this computer and the connection times out.',
         block: 'You do not use Docker, or your containers only need the internet or each other. Neither needs this.',
-        tip: 'Allow only if a container needs it. This card covers the default network (docker0). Docker Compose projects usually get their own "br-..." adapter: pick it under Custom Rule, or allow the whole LAN card.\n\nImportant: ports published with "docker run -p" normally bypass UFW, so Block does not close them. To keep one private, publish it as 127.0.0.1:8080:80.',
+        tip: 'Allow only if a container needs it. This card covers the default network (docker0). Docker Compose projects usually get their own "br-..." adapter: pick it under Create Custom Firewall Rule, or allow the whole LAN card.\n\nImportant: ports published with "docker run -p" normally bypass UFW, so Block does not close them. To keep one private, publish it as 127.0.0.1:8080:80.',
         ports: 'All ports, only from the docker0 adapter'
     },
     'svc-desktop': {
@@ -131,7 +131,7 @@ const INFO = {
         ports: '80 TCP (HTTP), 443 TCP (HTTPS)'
     },
     'custom-rule': {
-        title: 'Custom Rules',
+        title: 'Create Custom Firewall Rule',
         about: 'Build a rule for anything the cards above do not cover.\n\n• Action: Allow it, Deny it silently, or Reject it with a reply.\n• Direction: In is other devices connecting to you. Out is this computer connecting to them.\n• Adapter: limit the rule to one network connection, or leave it on Any.\n• Protocol: TCP or UDP. The app or game\'s help page usually says which.\n• Port: one port (443), a list (80,443) or a range (6000:6007). Lists and ranges need TCP or UDP selected.\n• IP or subnet: one device (192.168.1.50) or a whole network (192.168.1.0/24). Leave empty for everyone.',
         example: 'To let only your home network reach a Minecraft server, choose Allow, In, TCP, port 25565 and 192.168.1.0/24 (replace it with your own network).'
     },
@@ -139,7 +139,7 @@ const INFO = {
         title: 'Firewall Rules',
         about: 'Rules are checked from top to bottom and the first match wins. A "block SSH" rule does nothing for devices that an "allow my network" rule above it already let in. Anything that matches no rule uses the Incoming/Outgoing defaults.\n\nTo change the order, drag the dots or use the arrows, then press Apply Order.\n\nMost rules cover IPv4 and IPv6 together. IPv6-only rules are always listed last.',
         extra: ['What does "Added By" mean?', 'A filled label is a rule made by that quick card. A dashed label is the same rule without a tag: made before version 1.4, or by hand. Custom is everything else, added by you or another program.'],
-        note: 'Fix Rules finds and repairs order problems. Delete All Rules removes the rules but keeps the firewall on. Factory Reset also restores the recommended defaults (Incoming: Deny, Outgoing: Allow) and turns the firewall on.',
+        note: 'Fix Rules finds and repairs order problems. Delete All Rules removes the rules but keeps the firewall on. Factory Reset also restores the recommended defaults (Incoming: Deny, Outgoing: Allow) and turns the firewall on. Neither can be undone, so use Export first if you want a copy.',
         tip: 'Export a backup in Settings before big changes. If you are connected over SSH, changes here can lock you out.'
     },
     'fix-rules': {

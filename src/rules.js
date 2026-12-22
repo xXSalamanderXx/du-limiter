@@ -214,7 +214,8 @@ function isBroadAllow(r) {
  * the block), tighten (drop "allow everything" rules for whole networks).
  * Returns { rules, moved: [{ rule, above: [rules] }], removed: [{ rule, by, text }] }.
  */
-function planRuleFix(input, { order = true, cleanup = true, exceptions = false, tighten = false } = {}) {
+function planRuleFix(input, { order = true, cleanup = true, exceptions = false, tighten = false, only = null } = {}) {
+    const wanted = (r) => !only || only.has(r); // `only`: move just these rules, leave other problems alone
     const removed = [];
     let rules = input.filter(r => {
         if (!(tighten && isBroadAllow(r))) return true;
@@ -231,7 +232,7 @@ function planRuleFix(input, { order = true, cleanup = true, exceptions = false, 
         rules.slice(0, j).forEach(early => {
             if (isLoopbackAllow(early) || isLoopbackAllow(late)) return; // no effect, so its place does not matter
             if (early.opaque || late.opaque || RANK[early.action] === RANK[late.action] || !overlaps(early, late)) return;
-            if ((order && bypasses(early, late)) || (exceptions && deadException(early, late))) { first.get(early).push(late); above.push(early); } else first.get(late).push(early);
+            if (wanted(late) && ((order && bypasses(early, late)) || (exceptions && deadException(early, late)))) { first.get(early).push(late); above.push(early); } else first.get(late).push(early);
         });
         if (above.length) moved.push({ rule: late, above });
     });
@@ -248,7 +249,7 @@ function planRuleFix(input, { order = true, cleanup = true, exceptions = false, 
         return sorted;
     };
     let sorted = sortBy(r => [...first.get(r)].sort((a, b) => rules.indexOf(a) - rules.indexOf(b)));
-    if (order && analyseRules(sorted).some(a => a.bypassedBy.length)) {
+    if (order && !only && analyseRules(sorted).some(a => a.bypassedBy.length)) {
         // The rules contradict each other in a circle, so no order respects every exception. Blocking wins:
         // stricter always goes above looser here, which cannot be circular.
         sorted = sortBy(r => rules.filter(o => bypasses(r, o)));
@@ -290,6 +291,30 @@ function reorderCommands(before, after) {
     return commands;
 }
 
+/** The rule list UFW would have after running `commands`. Commands that are not about rules are ignored. */
+function applyCommands(rules, commands) {
+    let list = [...rules];
+    const target = (r) => ruleKey(r.opaque ? r : { ...r, action: '', log: '' });
+    for (const command of commands) {
+        const words = (splitCommand(command.replace(/ \|\| true$/, '')) || []).filter(w => w !== '--force');
+        if (words[1] === 'reset') { list = []; continue; }
+        const at = words[1] === 'route' ? 2 : 1;
+        const verb = ['delete', 'prepend'].includes(words[at]) ? words.splice(at, 1)[0] : 'add';
+        if (!['allow', 'deny', 'reject', 'limit'].includes(words[at])) continue;
+        const rule = parseRule(joinCommand(words));
+        const same = list.findIndex(r => ruleKey(r) === ruleKey(rule));
+        if (verb === 'delete') { if (same !== -1) list.splice(same, 1); continue; }
+        // UFW changes a rule in place when only its action or comment differs.
+        const known = list.findIndex(r => target(r) === target(rule));
+        if (known !== -1) { list[known] = rule; continue; }
+        // `ufw show added` lists IPv6-only rules last.
+        const v6 = list.findIndex(isV6Only);
+        const end = isV6Only(rule) || v6 === -1 ? list.length : v6;
+        list.splice(verb === 'prepend' ? (isV6Only(rule) ? (v6 === -1 ? list.length : v6) : 0) : end, 0, rule);
+    }
+    return list;
+}
+
 if (typeof module !== 'undefined') {
-    module.exports = { splitCommand, joinCommand, parseRule, ruleKey, ruleCommand, covers, overlaps, analyseRules, planRuleFix, reorderCommands, isBroadAllow, isV6Only };
+    module.exports = { splitCommand, joinCommand, parseRule, ruleKey, ruleCommand, covers, overlaps, analyseRules, planRuleFix, reorderCommands, applyCommands, isBroadAllow, isV6Only };
 }

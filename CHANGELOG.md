@@ -5,6 +5,30 @@ as the release notes.
 
 ## [Unreleased]
 
+### ✨ Highlights
+
+- 🧠 **Smarter quick cards**: the app now sorts out how the cards affect each other, so you don't have to.
+- 🌐 **LAN includes the rest**: with the LAN card allowed, cards it already covers turn grey and say *Already enabled with LAN card*.
+- ⚠️ **Clear warnings** on *Delete All Rules* and *Factory Reset*.
+
+### 🎨 Improved
+
+#### Quick cards
+- Allowing **Local Network (LAN)** already includes File Sharing, Plex / Jellyfin, Remote Desktop, Printer Sharing, Steam Remote Play and KDE Connect. Their own rules are removed when you allow LAN, so you no longer get redundant rules.
+  - If you block LAN later, press **Allow** on the services you still want.
+- **SSH** and **Web Server** stay separate, because those cards open them to everyone and not only to your local network.
+- You can block one service while the rest of your network stays allowed, e.g. LAN on but Remote Desktop blocked.
+
+#### Buttons
+- **Fix Rules** has a repair icon. **Delete All Rules** and **Factory Reset** have a warning icon and say that they cannot be undone.
+- *Custom Rule* is now called **Create Custom Firewall Rule**.
+
+### 🐛 Fixed
+
+- Blocking a service while LAN was allowed had no effect for local devices, because the LAN rule came first. The block now goes above it.
+- Allowing a service while LAN was blocked had no effect either. The service is now really opened.
+- Cards with a block that isn't fully working have a **Repair** button.
+
 ## [1.6.0] - 2026-12-22
 
 ### ✨ Highlights

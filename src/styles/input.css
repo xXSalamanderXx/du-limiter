@@ -84,6 +84,10 @@ a.ext-link:hover { color: var(--primary-hover); }
 .choice:focus-visible { outline: 2px solid var(--text-main); outline-offset: 2px; }
 .choice.other { opacity: 0.6; }
 .choice.other:hover { opacity: 1; }
+/* A card the LAN card already covers: grey, with only Block left to press */
+.included { background-color: color-mix(in srgb, var(--bg-card) 55%, var(--bg-main)); box-shadow: none; }
+.included .service-name { filter: grayscale(1); opacity: 0.55; }
+.included .choice.allow { opacity: 0.55; cursor: default; }
 .choice.selected { filter: none; font-weight: 800; cursor: default; }
 .choice.selected.allow { background-color: var(--c-green); border-color: var(--c-green); color: var(--c-green-text); }
 .choice.selected.deny { background-color: var(--c-red); border-color: var(--c-red); color: var(--c-red-text); }

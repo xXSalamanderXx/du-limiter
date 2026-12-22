@@ -1,5 +1,5 @@
 'use strict';
-/* global THEMES, applyTheme, INFO, FIREWALL_SERVICES, LAN_SUBNETS, parseRule, ruleKey, ruleCommand, analyseRules, planRuleFix, isBroadAllow, isV6Only, renderMarkdown */  // provided by themes.js, guide.js, rules.js and markdown.js
+/* global THEMES, applyTheme, INFO, FIREWALL_SERVICES, LAN_SUBNETS, parseRule, ruleKey, ruleCommand, analyseRules, planRuleFix, applyCommands, covers, isBroadAllow, isV6Only, renderMarkdown */  // provided by themes.js, guide.js, rules.js and markdown.js
 
 const FONT_SIZES = { 'tiny': '12px', 'small': '14px', 'medium': '16px', 'large': '18px', 'massive': '22px' };
 const GRAPH_POINTS = 50;
@@ -376,9 +376,11 @@ const positionList = (rules) => rules.map(r => shownRules().indexOf(r) + 1).sort
 
 const ruleNumbers = (rules) => `rule${rules.length === 1 ? '' : 's'} ${positionList(rules)}`;
 
-function ruleWarning(a) {
+function ruleWarning(a, rule) {
     if (a.bypassedBy.length) return ['--c-red', `⚠ Not fully working: ${ruleNumbers(a.bypassedBy)} above let${a.bypassedBy.length === 1 ? 's' : ''} connections through first`];
     if (a.dead) return ['--c-amber', `Has no effect: rule ${positionList([a.dead])} above already blocks this`];
+    const origin = ruleOrigin(rule);
+    if (a.redundant && a.redundant.by && isBroadAllow(a.redundant.by) && origin && origin.svc.scope === 'lan') return ['--text-muted', `Already included in rule ${positionList([a.redundant.by])}, which allows your local network`];
     if (a.redundant) return ['--text-muted', a.redundant.by ? `Redundant: ${a.redundant.text} rule ${positionList([a.redundant.by])}` : `Redundant: ${a.redundant.text}`];
     return null;
 }
@@ -405,7 +407,7 @@ function renderRules() {
     tbody.innerHTML = rules.map((r, i) => {
         const p = ruleParts(r);
         const origin = ruleOrigin(r);
-        const warning = ruleWarning(analysis[i]);
+        const warning = ruleWarning(analysis[i], r);
         const label = origin
             ? `<span class="rule-badge ${origin.sure ? 'sure' : 'likely'}" title="${origin.sure ? 'Added by' : 'Same as the rule made by'} the ${escapeHtml(origin.svc.name)} quick card${origin.sure ? '' : '. It has no label, so it was added before version 1.4 or by hand'}">${escapeHtml(origin.svc.name)}</span>`
             : `<span class="rule-badge custom" title="Added by you or by another program">Custom</span>`;
@@ -734,8 +736,8 @@ function buildQuickCards() {
         <div class="bg-themecard px-3.5 py-3 rounded-xl border border-themeborder flex items-center justify-between gap-2 shadow-md" data-service="${svc.id}">
             <div class="min-w-0">
                 <div class="flex items-center font-extrabold text-themetext text-sm">
-                    <span class="flex-shrink-0 mr-2" style="color: var(${svc.color})">${SVG('w-5 h-5', svc.icon)}</span>
-                    <span class="truncate">${escapeHtml(svc.name)}</span>
+                    <span class="service-name flex-shrink-0 mr-2" style="color: var(${svc.color})">${SVG('w-5 h-5', svc.icon)}</span>
+                    <span class="service-name truncate">${escapeHtml(svc.name)}</span>
                     <button type="button" class="info-btn ml-2" data-info="svc-${svc.id}" aria-label="More information about ${escapeHtml(svc.name)}" title="More information">i</button>
                 </div>
                 <p data-status class="text-[11px] font-semibold text-thememuted mt-1 truncate"></p>
@@ -755,6 +757,16 @@ function buildQuickCards() {
         closeInfo();
     });
     renderQuickCards();
+}
+
+/** Does the LAN card already allow everything this card would allow? Then the card adds nothing. */
+function includedInLan(svc) {
+    if (svc.scope !== 'lan') return false;
+    return svc.specs.every(([ports, proto]) => LAN_SUBNETS.every(sub => {
+        const wanted = parseRule(`ufw allow from ${sub} to any port ${ports} proto ${proto}`);
+        const winner = ufwState.rules.find(r => r.chain === 'in' && covers(r, wanted) && (r.action !== 'allow' || isBroadAllow(r)));
+        return !!winner && winner.action === 'allow';
+    }));
 }
 
 /** What the current rules say about a card: state is 'allow', 'deny', 'mixed' or 'none'. */
@@ -781,40 +793,54 @@ function serviceState(svc) {
     const limited = (r) => !!r.ifaceIn || !!r.to;
     const scope = sources.some(r => !r.from && !limited(r)) ? 'any' : sources.every(r => isLan(r) && !limited(r)) ? 'lan' : 'some';
     const analysis = analyseRules(ufwState.rules);
-    const bypassed = state === 'deny' && sources.some(r => analysis[ufwState.rules.indexOf(r)].bypassedBy.length);
-    return { state, scope, bypassed };
+    const about = (r) => analysis[ufwState.rules.indexOf(r)];
+    const broken = (state === 'deny' && sources.some(r => about(r).bypassedBy.length)) || (state === 'allow' && sources.some(r => about(r).dead));
+    return { state, scope, broken, included: !kinds.has('deny') && !kinds.has('mixed') && includedInLan(svc) };
 }
 
 function renderQuickCards() {
     const lanAllowed = ufwState.active && serviceState(FIREWALL_SERVICES.find(s => s.id === 'lan')).state === 'allow';
     for (const svc of FIREWALL_SERVICES) {
         const card = document.querySelector(`[data-service="${svc.id}"]`);
-        const { state, scope, bypassed } = ufwState.active ? serviceState(svc) : { state: 'none' };
+        const { state, scope, broken, included } = ufwState.active ? serviceState(svc) : { state: 'none' };
         let status;
         if (pendingQuick[svc.id]) status = `Waiting: ${pendingQuick[svc.id] === 'allow' ? 'Allow' : 'Block'} (click Save Config)`;
         else if (!ufwState.loaded) status = 'Not loaded yet';
         else if (!ufwState.active) status = 'Firewall is off';
-        else if (bypassed) status = '⚠ Bypassed, use Fix Rules';
+        else if (broken) status = svc.id === 'lan' ? '⚠ Not fully working, use Fix Rules' : `⚠ ${state === 'deny' ? 'Not fully blocked' : 'Still blocked'}, press Repair`;
+        else if (included) status = 'Already enabled with LAN card';
         else if (state === 'mixed') status = 'Partly set, see rules below';
-        else if (state === 'none' && svc.id !== 'lan' && lanAllowed) status = 'Not set, LAN rule allows it';
+        else if (state === 'none' && svc.id !== 'lan' && lanAllowed) status = 'Open to local network (LAN card)';
         else if (state === 'none') status = `Not set, default: ${ufwState.incoming ? ufwState.incoming[0].toUpperCase() + ufwState.incoming.slice(1) : 'unknown'}`;
         else if (svc.id === 'lan') status = state === 'allow' ? 'All local devices can connect' : 'Local devices are blocked';
         else if (svc.iface) status = state === 'allow' ? 'Containers can connect' : 'Containers are blocked';
         else status = `${state === 'allow' ? 'Open to' : 'Blocked for'} ${{ any: 'everyone', lan: 'local network', some: 'some addresses' }[scope]}`;
         const statusEl = card.querySelector('[data-status]');
         statusEl.textContent = status;
-        statusEl.title = bypassed ? 'An allow rule above the block rule matches first, so some devices can still connect.' : status;
-        statusEl.style.color = bypassed ? 'var(--c-red)' : '';
+        statusEl.title = broken ? 'A wider rule above this one matches first.'
+            : included ? 'The LAN card allows everything from your local network, including this. You do not need to turn it on separately.' : status;
+        const grey = included && !broken && !pendingQuick[svc.id];
+        card.classList.toggle('included', grey);
+        statusEl.style.color = broken ? 'var(--c-red)' : '';
 
         const chosen = state === 'allow' || state === 'deny';
         for (const btn of card.querySelectorAll('.choice')) {
             const isAllow = btn.dataset.quickAction === 'allow';
+            btn.title = grey ? (isAllow ? 'Already enabled with the LAN card' : `Block only ${svc.name}, the rest of your local network stays allowed`) : '';
+            if (grey) {
+                btn.classList.remove('selected', 'other');
+                btn.disabled = isAllow;
+                btn.setAttribute('aria-pressed', String(isAllow));
+                btn.innerHTML = isAllow ? `${SVG('w-3.5 h-3.5', 'M5 13l4 4L19 7')}Included` : 'Block';
+                continue;
+            }
             const selected = state === btn.dataset.quickAction;
+            const repair = selected && broken && svc.id !== 'lan';
             btn.classList.toggle('selected', selected);
             btn.classList.toggle('other', chosen && !selected);
-            btn.disabled = selected;
+            btn.disabled = selected && !repair;
             btn.setAttribute('aria-pressed', String(selected));
-            btn.innerHTML = selected
+            btn.innerHTML = repair ? `${iconSvg('wrench', 'w-3.5 h-3.5')}Repair` : selected
                 ? SVG('w-3.5 h-3.5', isAllow ? 'M5 13l4 4L19 7' : 'M6 18L18 6M6 6l12 12') + (isAllow ? 'Allowed' : 'Blocked')
                 : (isAllow ? 'Allow' : 'Block');
         }
@@ -851,10 +877,34 @@ function quickRuleCommands(svc, action) {
     return cmds;
 }
 
+/**
+ * Everything a card has to do so its choice really works, without leaving anything for the user to repair:
+ * - LAN allowed: rules of cards that LAN already includes are removed, because they no longer do anything.
+ * - any other card: its rules go above a wider rule that would win, e.g. "block SSH" above "allow LAN".
+ */
+function cardPlan(svc, action) {
+    const commands = quickRuleCommands(svc, action);
+    const added = new Set(commands.filter(c => !c.startsWith('ufw delete')).map(c => ruleKey(parseRule(c))));
+    const before = applyCommands(ufwState.rules, [...pendingUfwCommands, ...commands]);
+    if (svc.id === 'lan') {
+        const analysis = analyseRules(before);
+        const included = action !== 'allow' ? [] : before.filter((r, i) => {
+            const origin = ruleOrigin(r);
+            const covered = origin && origin.svc.scope === 'lan' && r.action === 'allow' && analysis[i].redundant;
+            return covered && covered.by && isBroadAllow(covered.by);
+        });
+        return { commands: [...commands, ...included.map(r => ruleCommand(r, 'delete'))], included: [...new Set(included.map(r => ruleOrigin(r).svc.name))] };
+    }
+    if (before.some(r => r.locked)) return { commands, included: [] }; // UFW cannot give these back exactly, so nothing is moved
+    const after = planRuleFix(before, { order: true, exceptions: true, cleanup: false, only: new Set(before.filter(r => added.has(ruleKey(r)))) }).rules;
+    return { commands: [...commands, ...reorderCommands(before.map(r => r.line), after.map(r => r.line))], included: [] };
+}
+
 async function quickRule(type, action) {
     const svc = FIREWALL_SERVICES.find(s => s.id === type);
     const queued = !currentSettings.autoSave;
-    const ok = await queueOrExecuteUfw(quickRuleCommands(svc, action), `${svc.name}: ${action === 'allow' ? 'allowed' : 'blocked'}`);
+    const plan = cardPlan(svc, action);
+    const ok = await queueOrExecuteUfw(plan.commands, `${svc.name}: ${action === 'allow' ? 'allowed' : 'blocked'}.${plan.included.length ? ` It now includes ${listText(plan.included)}.` : ''}`);
     if (ok && queued) { pendingQuick[type] = action; renderQuickCards(); }
 }
 
@@ -903,13 +953,13 @@ function setupFirewallModule() {
 
     $('ufwDeleteAllBtn').addEventListener('click', () => {
         if (!ufwState.active || ufwState.rules.length === 0) return showToast('Info', 'No rules to delete.');
-        showConfirm('Delete All Rules?', 'This will delete all custom firewall rules while keeping the firewall active.', 'bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)]', 'Delete All', () => {
+        showConfirm('Delete All Rules?', `This deletes all ${ufwState.rules.length} firewall rules, including the ones from the quick cards. The firewall stays on.\n\n⚠ This action cannot be undone. To keep a copy, press Cancel and use Export first.`, 'bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)]', 'Delete All', () => {
             queueOrExecuteUfw(ufwState.rules.map(r => ruleCommand(r, 'delete')), 'All rules securely deleted.');
         });
     });
 
     $('ufwResetBtn').addEventListener('click', () => {
-        showConfirm('Factory Reset Firewall?', 'This will completely reset UFW, wipe all rules, set strict defaults (Deny In / Allow Out), and re-enable it.', 'bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)]', 'Factory Reset', () => {
+        showConfirm('Factory Reset Firewall?', 'This deletes all firewall rules, sets the recommended defaults (Incoming: Deny, Outgoing: Allow) and turns the firewall on.\n\n⚠ This action cannot be undone. To keep a copy, press Cancel and use Export first.', 'bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)]', 'Factory Reset', () => {
             queueOrExecuteUfw(['ufw --force reset', 'ufw default deny incoming', 'ufw default allow outgoing', 'ufw --force enable'], 'Firewall factory reset to secure defaults.');
         });
     });
