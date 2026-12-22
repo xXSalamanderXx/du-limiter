@@ -47,7 +47,7 @@ a.ext-link:hover { color: var(--primary-hover); }
 /* ---- Dropdowns: our own arrow, so it looks the same on every distro and theme ----
    The image is embedded (masks can't be loaded from file://) and tinted with the theme's text colour. */
 .select-wrap { position: relative; --arrow-gap: 0.9rem; }
-.select-wrap > select { appearance: none; width: 100%; padding-right: calc(var(--arrow-gap) + 1.35rem); text-overflow: ellipsis; }
+.select-wrap > select { appearance: none; width: 100%; padding-right: calc(var(--arrow-gap) + 1.35rem); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .select-wrap > select:focus-visible { box-shadow: 0 0 0 2px var(--primary); }
 .select-wrap::after {
     content: ''; position: absolute; top: 50%; right: var(--arrow-gap); width: 0.8rem; height: 0.8rem;

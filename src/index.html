@@ -77,7 +77,7 @@
             
             <div class="flex items-center space-x-4">
                 <div class="flex items-center space-x-2">
-                    <div class="select-wrap w-40">
+                    <div class="select-wrap w-48 xl:w-80">
                     <select id="interfaceSelect" class="w-full appearance-none bg-themebg text-themetext p-2.5 pl-4 pr-10 text-sm font-bold rounded-xl border border-themeborder focus:ring-2 focus:ring-themeprimary cursor-pointer outline-none shadow-inner text-ellipsis overflow-hidden whitespace-nowrap">
                         <option value="">Detecting...</option>
                     </select>
@@ -234,7 +234,7 @@
             <label class="field w-24"><span>Direction</span>
                 <div class="select-wrap"><select id="advDir" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="in">In</option><option value="out">Out</option></select></div>
             </label>
-            <label class="field w-40"><span>Adapter</span>
+            <label class="field w-56"><span>Adapter</span>
                 <div class="select-wrap"><select id="advIface" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="any">Any Adapter</option></select></div>
             </label>
             <label class="field w-36"><span>Protocol</span>
@@ -243,7 +243,7 @@
             <label class="field w-44"><span>Port (optional)</span>
                 <input type="text" id="advPort" placeholder="e.g. 443 or 80,443" class="bg-themebg border border-themeborder text-themetext text-sm rounded-lg py-2 px-3 font-bold outline-none focus:ring-2 focus:ring-themeprimary transition-all placeholder:text-thememuted">
             </label>
-            <label class="field flex-1 min-w-[19rem]"><span id="advIpLabel">From IP / subnet (optional)</span>
+            <label class="field flex-1 min-w-[18rem]"><span id="advIpLabel">From IP / subnet (optional)</span>
                 <input type="text" id="advIp" placeholder="e.g. 192.168.1.50 or 192.168.1.0/24" class="bg-themebg border border-themeborder text-themetext text-sm rounded-lg py-2 px-3 font-bold outline-none focus:ring-2 focus:ring-themeprimary transition-all placeholder:text-thememuted">
             </label>
             <button id="ufwAdvActionBtn" class="bg-themecard border-[3px] border-themeprimary text-themeprimary hover:bg-themeprimary hover:text-themeptext font-extrabold px-6 py-2 rounded-xl shadow-md transition text-sm">Add Rule</button>
@@ -390,16 +390,14 @@
             <!-- Step 2: compare -->
             <div id="fixPreview" class="hidden flex-1 min-h-0 flex-col">
                 <div class="rounded-xl border border-themeborder bg-themebg px-4 py-3 mb-3 text-sm flex-shrink-0">
-                    <b class="text-themetext">What this means for you</b>
-                    <p id="fixMeans" class="font-semibold text-themetext mt-1"></p>
-                    <div id="fixEffect" class="mt-2"></div>
+                    <div id="fixEffect"></div>
                 </div>
                 <div id="fixCounts" class="flex flex-wrap items-center gap-2 mb-3 flex-shrink-0"></div>
                 <div class="flex-1 min-h-0 grid grid-cols-2 gap-4">
                     <section class="flex flex-col min-h-0 rounded-xl border border-themeborder overflow-hidden"><h4 class="px-4 py-2.5 bg-themebg border-b border-themeborder font-extrabold text-sm text-themetext">Before <span id="fixBeforeCount" class="font-semibold text-thememuted"></span></h4><ol id="fixBefore" class="flex-1 overflow-y-auto"></ol></section>
                     <section class="flex flex-col min-h-0 rounded-xl border border-themeborder overflow-hidden"><h4 class="px-4 py-2.5 bg-themebg border-b border-themeborder font-extrabold text-sm text-themetext">After <span id="fixAfterCount" class="font-semibold text-thememuted"></span></h4><ol id="fixAfter" class="flex-1 overflow-y-auto"></ol></section>
                 </div>
-                <p class="text-xs font-bold text-themetext mt-3 flex-shrink-0">⚠ Using this computer over SSH or remote desktop? A block rule that starts working can disconnect you.</p>
+                <p id="fixRemoteWarning" class="text-xs font-bold text-themetext mt-3 flex-shrink-0">⚠ Using this computer over SSH or remote desktop? A block rule that starts working can disconnect you.</p>
                 <div class="flex flex-wrap items-center justify-between gap-3 mt-3 flex-shrink-0">
                     <button id="fixBackBtn" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition">← Other Fixes</button>
                     <div class="flex flex-wrap items-center gap-3">

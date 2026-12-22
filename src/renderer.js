@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.fontSize = FONT_SIZES[currentSettings.fontSize] || '16px';
 
         setupSettingsModal(); setupSupportModal(); setupTabs(); setupLinks(); setupConfirmModal();
-        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen(); setupInfoPopup(); setupFullWindow(); setupFirewallLog(); setupUpdateDialogs();
+        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen(); setupInfoPopup(); setupDropdownHints(); setupFullWindow(); setupFirewallLog(); setupUpdateDialogs();
         window.api.onConfigImported(() => location.reload());
         window.api.onCloseBehaviorChanged((value) => {
             currentSettings.closeBehavior = value;
@@ -145,6 +145,13 @@ function setupLinks() {
 }
 
 // ------------- TAB NAVIGATION -------------
+/** Long names end in "..." inside a dropdown, so hovering shows the full text. */
+function setupDropdownHints() {
+    document.addEventListener('mouseover', (e) => {
+        if (e.target.tagName === 'SELECT') e.target.title = e.target.selectedOptions[0]?.text || '';
+    });
+}
+
 function setupTabs() {
     const btnLimits = $('tabLimitsBtn');
     const btnFirewall = $('tabFirewallBtn');
@@ -537,57 +544,46 @@ function plainRule(r) {
 /** Each fix is one choice. The ones that do nothing for these rules are hidden or shown as done. */
 const RULE_FIXES = [
     {
-        id: 'both', options: { order: true, cleanup: true }, title: 'Repair and tidy up', always: false,
-        text: 'Only removes redundant rules (duplicates of what another rule already does) and makes your own block rules work.',
-        effect: (p) => ['same', `Your connections stay the way you set them. ${blockOnlyText(p)}`],
-        means: (p) => `Only redundant rules are removed. Everything else you allowed keeps working.${lockdownHint(p)}`
+        id: 'both', options: { order: true, cleanup: true }, title: 'Repair and tidy up',
+        effect: (p) => [true, `${nowBlockedText(p)} ${removedText(p)} Everything else stays the same.`]
     },
     {
         id: 'tighten', options: { order: true, cleanup: true, tighten: true }, title: 'Lock down my network',
-        text: 'The safest choice. Devices on your network can only use the services you allowed one by one, instead of everything on this computer.',
-        effect: () => ['change', 'This changes your connectivity: it also removes rules that are in use, not only redundant ones.'],
-        means: (p) => `Devices on your network can no longer reach everything on this computer. ${stillAllowedText(p)}${ufwState.incoming === 'allow' ? ' Your Incoming default is Allow, so set it to Deny as well or this has little effect.' : ''} Anything else that relied on it stops working until you allow it on its card.`
+        effect: (p) => [true, `${stillAllowedText(p)}${ufwState.incoming === 'allow' ? ' Set Incoming to Deny as well, or this has little effect.' : ''}`]
     },
     {
-        id: 'order', options: { order: true, cleanup: false }, title: 'Only repair my block rules', always: true,
-        text: 'Moves block rules above the "allow" rules that let connections through before the block is read. Removes nothing.',
-        done: 'All your block rules are working.',
-        effect: (p) => ['same', `No rules are removed. ${blockOnlyText(p)}`],
-        means: () => 'Your block rules move to where the firewall reads them in time. Everything else stays the same.'
+        id: 'order', options: { order: true, cleanup: false }, title: 'Only repair my block rules', always: true, done: 'All your block rules are working.',
+        effect: (p) => [true, `${nowBlockedText(p)} Everything else stays the same.`]
     },
     {
-        id: 'cleanup', options: { order: false, cleanup: true }, title: 'Only remove redundant rules', always: true,
-        text: 'Removes rules that do nothing because another rule already does the same job.',
-        done: 'You have no redundant rules.',
-        effect: () => ['same', 'Your connectivity does not change. Everything allowed stays allowed, everything blocked stays blocked.'],
-        means: (p) => `Your list just gets shorter and easier to read.${lockdownHint(p)}`
+        id: 'cleanup', options: { order: false, cleanup: true }, title: 'Only remove redundant rules', always: true, done: 'You have no redundant rules.',
+        effect: (p) => [false, removedText(p)]
     },
     {
         id: 'exceptions', options: { order: false, cleanup: false, exceptions: true }, title: 'Make my blocked exceptions work',
-        text: 'Some "allow" rules sit below a block and do nothing. This moves them up. Only choose it if you want that access.',
-        effect: () => ['change', 'This changes your connectivity: it opens access that is blocked now.'],
-        means: (p) => `This opens access that is blocked now: ${p.moved.map(m => plainRule(m.rule)).join('; ')}.`
+        effect: (p) => [true, `These start working: ${p.moved.map(m => plainRule(m.rule)).join('; ')}.`]
     }
 ];
 
 /** One line under each fix that answers "will this break anything?". */
 function effectHtml(fix, plan) {
-    const [kind, text] = fix.effect(plan);
-    return `<p class="fix-effect"><span style="color: var(${kind === 'same' ? '--c-blue' : '--c-amber'})">${iconSvg(kind === 'same' ? 'shield-ok' : 'warning')}</span><span>${escapeHtml(text)}</span></p>`;
+    const [changes, detail] = fix.effect(plan);
+    return `<p class="fix-effect"><span style="color: var(${changes ? '--c-amber' : '--c-blue'})">${iconSvg(changes ? 'warning' : 'shield-ok')}</span>
+        <span><b class="font-extrabold">${changes ? 'This will change your connections.' : 'This will not change your connections.'}</b> <span class="font-semibold">${escapeHtml(detail)}</span></span></p>`;
 }
 
 const listText = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 const ruleSubject = (r) => { const o = ruleOrigin(r); return (o && SHORT_NAMES[o.svc.id]) || (r.ports || r.app ? ruleParts(r).to : `traffic from ${ruleParts(r).from}`); };
 
-/** Tidying removes the per-service rules that locking down would keep, so say so before it is too late. */
-function lockdownHint(plan) {
-    return plan.removed.some(x => x.by && isBroadAllow(x.by) && !isBroadAllow(x.rule))
-        ? ' Want "Lock down my network"? Choose that one instead of this, because it needs some of the rules removed here.' : '';
+function nowBlockedText(plan) {
+    const names = [...new Set(plan.moved.map(m => ruleSubject(m.rule)))];
+    const text = listText(names);
+    return names.length ? `${text[0].toUpperCase()}${text.slice(1)} will really be blocked, as you set.` : '';
 }
 
-function blockOnlyText(plan) {
-    const names = [...new Set(plan.moved.map(m => ruleSubject(m.rule)))];
-    return names.length ? `The only difference: ${listText(names)}, which you chose to block, will really be blocked.` : '';
+function removedText(plan) {
+    const n = plan.removed.length;
+    return `${n} redundant rule${n === 1 ? ' is' : 's are'} removed.`;
 }
 
 function stillAllowedText(plan) {
@@ -595,7 +591,7 @@ function stillAllowedText(plan) {
         const o = ruleOrigin(r);
         return o && o.svc.id === 'docker' ? 'Docker containers' : ruleSubject(r);
     }))];
-    return names.length ? `Still allowed: ${listText(names)}.` : 'No services are allowed one by one yet, so nothing on this computer can be reached.';
+    return names.length ? `Other devices can only use: ${listText(names)}.` : 'Other devices can no longer reach anything on this computer.';
 }
 
 /** Compare two rule lists. "Order changed" marks as few rules as possible, preferring `moved`. */
@@ -649,7 +645,7 @@ function showFixChoices() {
         const badge = fix.id === recommended ? '<span class="diff-tag added ml-2">Recommended</span>' : fix.id === 'tighten' ? '<span class="diff-tag same ml-2">Safest</span>' : '';
         return `<div class="fix-card ${nothing ? 'done' : ''} ${fix.id === recommended ? 'recommended' : ''}">
                 <div class="min-w-0"><h4 class="font-extrabold text-base text-themetext">${fix.title}${badge}</h4>
-                    <p class="text-sm font-semibold text-thememuted mt-1">${nothing ? `✓ ${fix.done}` : fix.text}</p>${nothing ? '' : `<div class="mt-2">${effectHtml(fix, p)}</div><p class="mt-2 space-x-1">${tags}</p>`}</div>
+                    ${nothing ? `<p class="text-sm font-semibold text-thememuted mt-1">✓ ${fix.done}</p>` : `<div class="mt-2">${effectHtml(fix, p)}</div><p class="mt-2 space-x-1">${tags}</p>`}</div>
                 ${nothing ? '' : `<button data-fix="${fix.id}" class="flex-shrink-0 px-5 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition">Compare</button>`}
             </div>`;
     }).join('');
@@ -665,9 +661,9 @@ function showFixPreview(id) {
     hideToast(); // it would cover the Apply button
     currentFix = { fix, plan };
     $('fixTitle').textContent = fix.title;
-    $('fixSubtitle').textContent = 'Compare your rules. Nothing changes until you press an Apply button.';
-    $('fixMeans').textContent = fix.means(plan);
+    $('fixSubtitle').textContent = 'Nothing happens until you press Apply.';
     $('fixEffect').innerHTML = effectHtml(fix, plan);
+    $('fixRemoteWarning').classList.toggle('hidden', !fix.options.order); // only these can cut off a remote connection
     $('fixCounts').innerHTML = ['removed', 'added', 'moved', 'same'].map(k => `<span class="diff-tag ${k}">${diff.count(k)} ${DIFF_LABELS[k]}</span>`).join('');
     const why = new Map(plan.removed.map(x => [x.rule, x.by ? `Redundant: "${plainRule(x.by)}" already covers it` : x.text]));
     const count = (n) => `(${n} rule${n === 1 ? '' : 's'}, read from top to bottom)`;

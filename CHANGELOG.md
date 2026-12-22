@@ -5,6 +5,11 @@ as the release notes.
 
 ## [Unreleased]
 
+### 🎨 Improved
+
+- **Fix Rules** is shorter: each fix says whether it will change your connections, and what exactly.
+- The adapter dropdowns are wider. Names that still don't fit end in "..." in every dropdown, and hovering shows the full name.
+
 ## [1.7.0] - 2026-12-22
 
 ### ✨ Highlights
