@@ -144,9 +144,9 @@ const INFO = {
     },
     'fix-rules': {
         title: 'Fix Rules',
-        about: 'Looks for rules that do not do what they say because of their order, and for rules that make no difference.\n\nA narrow "allow" above a wider "block" (allow my laptop, block everyone else) is treated as intended and stays that way.\n\nYour rules are backed up first. If anything goes wrong, all of them are put back.',
-        note: 'If you may later stop allowing your whole network, choose the "Safer" option now or skip the clean-up. Otherwise the separate rules for SMB, Plex and so on are removed, because the network rule already covers them.',
-        tip: 'Keep the first two boxes ticked. At home, also consider the "Safer" option if you see it.'
+        about: 'The firewall reads your rules from top to bottom and stops at the first one that matches.\n\nImagine a door list that says "1. Let in everyone from my street. 2. Do not let in Bob." If Bob lives on your street, line 1 lets him in and line 2 is never read. This tool finds rules like that, and rules that make no difference.\n\n1. Pick one fix.\n2. Compare your rules before and after.\n3. Apply it, with a backup if you like.',
+        extra: ['Is it safe?', 'Nothing changes until you press an Apply button, and no fix adds new rules. If anything goes wrong while applying, all your old rules are put back. A saved backup can be restored any time with Import in Settings.'],
+        note: 'A narrow "allow" above a wider "block" (let in my laptop, block everyone else) is treated as intended and is left alone.'
     },
     'adapter': {
         title: 'Network Adapter',

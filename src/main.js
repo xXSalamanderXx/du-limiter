@@ -254,36 +254,43 @@ function compareVersions(a, b) {
     return 0;
 }
 
-async function checkForUpdates() {
-    const parent = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null;
-    const box = (opts) => (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
+/** The window shows the result (see setupUpdateCheck in renderer.js). */
+function checkForUpdates() {
+    focusWindow();
+    send('open-update-check');
+}
+
+ipcMain.handle('check-updates', async () => {
     try {
         const res = await net.fetch(`https://api.github.com/repos/${REPO_SLUG}/releases/latest`, {
-            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'du-limiter' }
+            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'du-limiter' },
+            signal: AbortSignal.timeout(15000)
         });
         if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-        const latest = String((await res.json()).tag_name || '').replace(/^v/, '');
+        const release = await res.json();
+        const latest = String(release.tag_name || '').replace(/^v/, '');
         if (!latest) throw new Error('No release found');
-        if (compareVersions(latest, APP_VERSION) > 0) {
-            const { response } = await box({
-                type: 'info', title: 'Update Available',
-                message: `DU Limiter ${latest} is available.`,
-                detail: `You have version ${APP_VERSION}. Download the new AppImage from the releases page.`,
-                buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1
-            });
-            if (response === 0) shell.openExternal(LINKS.releases);
-        } else {
-            await box({ type: 'info', title: 'No Updates', message: "You're up to date.", detail: `DU Limiter ${APP_VERSION} is the latest version.`, buttons: ['OK'] });
-        }
+        return { ok: true, current: APP_VERSION, latest, newer: compareVersions(latest, APP_VERSION) > 0, notes: String(release.body || '').slice(0, 50000) };
     } catch (err) {
-        const { response } = await box({
-            type: 'warning', title: 'Update Check Failed',
-            message: 'Could not check for updates.', detail: `${err.message}\n\nYou can check the releases page instead.`,
-            buttons: ['Open Releases Page', 'Close'], defaultId: 0, cancelId: 1
-        });
-        if (response === 0) shell.openExternal(LINKS.releases);
+        return { ok: false, current: APP_VERSION, error: err.name === 'TimeoutError' ? 'GitHub did not answer in time.' : err.message };
     }
-}
+});
+
+/** Sections of the bundled CHANGELOG.md that are newer than `since`, or only this version's. */
+ipcMain.handle('release-notes', (_e, since) => {
+    try {
+        const text = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8').replace(/^\[[^\]]+\]: .*$/gm, '');
+        const known = typeof since === 'string' && /^\d+\.\d+\.\d+$/.test(since);
+        return text.split(/^## /m).slice(1).map(part => {
+            const m = part.match(/^\[(\d+\.\d+\.\d+)\](?: - (\S+))?.*\n([\s\S]*)$/);
+            return m && { version: m[1], date: m[2] || '', notes: m[3].trim() };
+        }).filter(r => r && compareVersions(r.version, APP_VERSION) <= 0
+            && (known ? compareVersions(r.version, since) > 0 : r.version === APP_VERSION));
+    } catch (err) {
+        console.error('Release notes unavailable:', err.message);
+        return [];
+    }
+});
 
 // ---------- Menu ----------
 
@@ -297,6 +304,7 @@ function buildMenu() {
             label: '📁 File',
             submenu: [
                 { label: '📤 Export Configuration…', click: () => exportConfig() },
+                { label: '🛡️ Export Firewall Only…', click: () => exportFirewall() },
                 { label: '📥 Import Configuration…', click: () => importConfig() },
                 { type: 'separator' },
                 { label: '❌ Quit', accelerator: 'CmdOrCtrl+Q', click: quitApp }
@@ -321,6 +329,7 @@ function buildMenu() {
                 { label: '🐙 GitHub Repository', click: () => shell.openExternal(LINKS.repo) },
                 { label: '🐞 Report a Bug', click: () => shell.openExternal(LINKS.issues) },
                 { label: '⬇️ Check for Updates', click: () => checkForUpdates() },
+                { label: '🎁 What\'s New', click: () => send('open-whats-new') },
                 { label: '👨‍💻 xXSalamanderXx on GitHub', click: () => shell.openExternal(LINKS.profile) },
                 { type: 'separator' },
                 {
@@ -469,16 +478,20 @@ function safeUfwCommand(cmd) {
 }
 const validateUfwCommand = (cmd) => safeUfwCommand(cmd) !== null;
 
+let loadedStatus = null; // the firewall state the window is showing
+
 const STATUS_MARK = '---STATUS---';
 const UFW_STATUS = `ufw status verbose || exit 1
-echo '---SPLIT---'; grep -E '^DEFAULT_(INPUT|OUTPUT)_POLICY=' /etc/default/ufw || true
+echo '---SPLIT---'; grep -E '^DEFAULT_(INPUT|OUTPUT|FORWARD)_POLICY=' /etc/default/ufw || true
 echo '---SPLIT---'; ufw show added
 `;
 
 /** The new firewall state comes back with the result, so a change needs only one password prompt. */
 function withStatus(res) {
     const [stdout, status] = res.stdout.split(`${STATUS_MARK}\n`);
-    return { ...res, stdout, status: status && status.includes('---SPLIT---') ? status : null };
+    const complete = status && status.includes('---SPLIT---') ? status : null;
+    if (complete) loadedStatus = complete;
+    return { ...res, stdout, status: complete };
 }
 
 ipcMain.handle('run-ufw', async (_e, commands) => {
@@ -488,7 +501,12 @@ ipcMain.handle('run-ufw', async (_e, commands) => {
     return withStatus(await runUfwCommands(commands, `echo '${STATUS_MARK}'\n( ${UFW_STATUS})`));
 });
 
-ipcMain.handle('ufw-status', () => runAsRoot(`export PATH=${SAFE_PATH}\n${UFW_STATUS}`));
+const readUfwStatus = () => runAsRoot(`export PATH=${SAFE_PATH}\n${UFW_STATUS}`);
+ipcMain.handle('ufw-status', async () => {
+    const res = await readUfwStatus();
+    if (res.success) loadedStatus = res.stdout;
+    return res;
+});
 
 // Reorder and/or remove rules, all or nothing: the rule files are backed up and put back if any
 // command fails or the result is not exactly the requested list.
@@ -562,23 +580,23 @@ function parseAddedRules(text) {
     return { rules, skipped };
 }
 
-async function readFirewallState() {
+/** Firewall state for an export. `status` is UFW_STATUS output; without it, it is read (password prompt). */
+async function readFirewallState(status) {
     if (!ufwInstalled()) return { firewall: null, note: 'UFW is not installed.' };
-    const res = await runAsRoot(`export PATH=${SAFE_PATH}
-echo '---STATUS---'; ufw status
-echo '---ADDED---'; ufw show added
-echo '---DEFAULTS---'; grep -E '^DEFAULT_(INPUT|OUTPUT|FORWARD)_POLICY=' /etc/default/ufw || true
-`);
-    if (!res.success) return { firewall: null, note: res.stderr };
-    const section = (name) => (res.stdout.split(`---${name}---`)[1] || '').split(/---[A-Z]+---/)[0];
+    if (!status) {
+        const res = await readUfwStatus();
+        if (!res.success) return { firewall: null, note: res.stderr };
+        status = res.stdout;
+    }
+    const [verbose = '', defaults = '', added = ''] = status.split('---SPLIT---');
     const policy = (key) => {
-        const m = section('DEFAULTS').match(new RegExp(`^DEFAULT_${key}_POLICY="?([A-Z]+)"?`, 'm'));
+        const m = defaults.match(new RegExp(`^DEFAULT_${key}_POLICY="?([A-Z]+)"?`, 'm'));
         return m ? POLICY_NAMES[m[1]] || null : null;
     };
-    const { rules, skipped } = parseAddedRules(section('ADDED'));
+    const { rules, skipped } = parseAddedRules(added);
     return {
         firewall: {
-            active: /Status:\s*active/.test(section('STATUS')),
+            active: /Status:\s*active/.test(verbose),
             defaults: { incoming: policy('INPUT'), outgoing: policy('OUTPUT'), routed: policy('FORWARD') },
             rules
         },
@@ -591,37 +609,57 @@ function dialogParent() {
 }
 const messageBox = (opts) => (dialogParent() ? dialog.showMessageBox(dialogParent(), opts) : dialog.showMessageBox(opts));
 
-async function exportConfig() {
+async function askExportPath(title, name) {
     const opts = {
-        title: 'Export DU Limiter Configuration',
-        defaultPath: path.join(app.getPath('downloads'), `du-limiter-config-${new Date().toISOString().slice(0, 10)}.json`),
+        title,
+        defaultPath: path.join(app.getPath('downloads'), `${name}-${new Date().toISOString().slice(0, 10)}.json`),
         filters: [{ name: 'JSON Files', extensions: ['json'] }]
     };
     const { canceled, filePath } = dialogParent() ? await dialog.showSaveDialog(dialogParent(), opts) : await dialog.showSaveDialog(opts);
-    if (canceled || !filePath) return { success: false, canceled: true };
+    return canceled ? null : filePath || null;
+}
 
-    // Reading the firewall needs root: one password prompt.
-    const fw = await readFirewallState();
-    const data = {
-        app: 'du-limiter',
-        format: 2,
-        version: APP_VERSION,
-        exportedAt: new Date().toISOString(),
-        settings: readSettings(),
-        firewall: fw.firewall
-    };
+function writeExport(filePath, content) {
     try {
-        fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+        fs.writeFileSync(filePath, JSON.stringify({ app: 'du-limiter', format: 2, version: APP_VERSION, exportedAt: new Date().toISOString(), ...content }, null, 2));
+        return true;
     } catch (err) {
         dialog.showErrorBox('Export failed', err.message);
-        return { success: false };
+        return false;
     }
+}
+
+const skippedText = (skipped) => (skipped && skipped.length ? `\nSkipped ${skipped.length} rule(s) that cannot be restored automatically:\n${skipped.join('\n')}` : '');
+
+async function exportConfig() {
+    const filePath = await askExportPath('Export DU Limiter Configuration', 'du-limiter-config');
+    if (!filePath) return { success: false, canceled: true };
+    // Reading the firewall needs root: one password prompt.
+    const fw = await readFirewallState();
+    if (!writeExport(filePath, { settings: readSettings(), firewall: fw.firewall })) return { success: false };
     const lines = ['App settings, themes and process limits were exported.'];
     if (fw.firewall) lines.push(`Firewall: ${fw.firewall.rules.length} rule(s), default policies and on/off state were exported.`);
     else lines.push(`Firewall rules were NOT included: ${fw.note}`);
-    if (fw.skipped && fw.skipped.length) lines.push(`\nSkipped ${fw.skipped.length} rule(s) that cannot be restored automatically:\n${fw.skipped.join('\n')}`);
-    await messageBox({ type: fw.firewall ? 'info' : 'warning', title: 'Export Complete', message: 'Configuration exported.', detail: `${lines.join('\n')}\n\n${filePath}` });
+    lines.push(skippedText(fw.skipped));
+    await messageBox({ type: fw.firewall ? 'info' : 'warning', title: 'Export Complete', message: 'Configuration exported.', detail: `${lines.join('\n').trim()}\n\n${filePath}` });
     return { success: true };
+}
+
+/** Only the firewall: rules in order with labels, defaults and on/off state. With `fromLoaded` the state
+ *  the window already shows is used, so a backup before a fix needs no extra password prompt. */
+async function exportFirewall(fromLoaded = false) {
+    const filePath = await askExportPath('Export Firewall Only', 'du-limiter-firewall');
+    if (!filePath) return { success: false, canceled: true };
+    const fw = await readFirewallState(fromLoaded ? loadedStatus : null);
+    if (!fw.firewall) {
+        dialog.showErrorBox('Export failed', `The firewall could not be read:\n${fw.note}`);
+        return { success: false };
+    }
+    if (!writeExport(filePath, { type: 'firewall', firewall: fw.firewall })) return { success: false };
+    if (!fromLoaded || fw.skipped.length) {
+        await messageBox({ type: fw.skipped.length ? 'warning' : 'info', title: 'Export Complete', message: 'Firewall exported.', detail: `${fw.firewall.rules.length} rule(s), default policies and on/off state.\n${skippedText(fw.skipped)}\n${filePath}\n\nRestore it with Import in Settings.` });
+    }
+    return { success: true, filePath };
 }
 
 function validFirewall(fw) {
@@ -642,16 +680,19 @@ async function importConfig() {
 
     let settings;
     let firewall = null;
+    let firewallOnly = false;
     try {
         const data = JSON.parse(fs.readFileSync(filePaths[0], 'utf8'));
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('The file is not a DU Limiter configuration file.');
         if (data.app === 'du-limiter') {
             settings = data.settings;
             firewall = validFirewall(data.firewall);
+            firewallOnly = data.type === 'firewall';
+            if (firewallOnly && !firewall) throw new Error('The file has no valid firewall settings.');
         } else {
             settings = data; // 1.0.0 export: settings only
         }
-        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('The file has no valid settings.');
+        if (!firewallOnly && (!settings || typeof settings !== 'object' || Array.isArray(settings))) throw new Error('The file has no valid settings.');
     } catch (err) {
         dialog.showErrorBox('Import failed', `Could not import the configuration:\n${err.message}`);
         return { success: false };
@@ -669,13 +710,13 @@ async function importConfig() {
         const { response } = await messageBox({
             type: 'question',
             title: 'Import Configuration',
-            message: 'This file also contains UFW firewall settings. How should they be imported?',
-            detail: `${summary.join('\n')}\n\n• Replace: resets UFW (it keeps a backup of the old rules in /etc/ufw), then restores the policies, rules and on/off state from the file.\n• Add Missing Rules: keeps your current firewall and only adds rules from the file that you don't have.\n• App Settings Only: leaves the firewall untouched.\n\nApp settings, themes and process limits are imported in every case.`,
-            buttons: ['Replace Firewall', 'Add Missing Rules', 'App Settings Only', 'Cancel'],
-            defaultId: 1,
-            cancelId: 3
+            message: firewallOnly ? 'This is a firewall backup. How should it be imported?' : 'This file also contains UFW firewall settings. How should they be imported?',
+            detail: `${summary.join('\n')}\n\n• Replace: resets UFW (it keeps a backup of the old rules in /etc/ufw), then restores the policies, rules and on/off state from the file.\n• Add Missing Rules: keeps your current firewall and only adds rules from the file that you don't have.${firewallOnly ? '\n\nYour app settings are not changed.' : '\n• App Settings Only: leaves the firewall untouched.\n\nApp settings, themes and process limits are imported in every case.'}`,
+            buttons: ['Replace Firewall', 'Add Missing Rules', ...(firewallOnly ? [] : ['App Settings Only']), 'Cancel'],
+            defaultId: firewallOnly ? 0 : 1,
+            cancelId: firewallOnly ? 2 : 3
         });
-        if (response === 3) return { success: false, canceled: true };
+        if (response === (firewallOnly ? 2 : 3)) return { success: false, canceled: true };
         fwMode = ['replace', 'merge', 'none'][response];
     } else {
         const { response } = await messageBox({
@@ -707,7 +748,8 @@ async function importConfig() {
     }
 
     try {
-        writeSettings(settings);
+        // The file may come from an older version: this version's release notes were already shown.
+        if (!firewallOnly) writeSettings({ ...settings, lastSeenVersion: APP_VERSION });
     } catch (err) {
         dialog.showErrorBox('Import failed', err.message);
         return { success: false };
@@ -715,12 +757,13 @@ async function importConfig() {
     send('config-imported');
 
     if (fwResult && !fwResult.success) {
-        await messageBox({ type: 'warning', title: 'Import Finished With Errors', message: 'App settings were imported, but the firewall could not be fully restored.', detail: fwResult.stderr });
+        await messageBox({ type: 'warning', title: 'Import Finished With Errors', message: firewallOnly ? 'The firewall could not be fully restored.' : 'App settings were imported, but the firewall could not be fully restored.', detail: fwResult.stderr });
     } else {
-        await messageBox({ type: 'info', title: 'Import Complete', message: 'Configuration imported.', detail: fwMode === 'none' ? 'App settings were restored.' : 'App settings and firewall were restored.' });
+        await messageBox({ type: 'info', title: 'Import Complete', message: 'Configuration imported.', detail: firewallOnly ? 'Your firewall was restored.' : fwMode === 'none' ? 'App settings were restored.' : 'App settings and firewall were restored.' });
     }
     return { success: true };
 }
 
 ipcMain.handle('export-config', () => exportConfig());
+ipcMain.handle('export-firewall', (_e, fromLoaded) => exportFirewall(fromLoaded === true));
 ipcMain.handle('import-config', () => importConfig());

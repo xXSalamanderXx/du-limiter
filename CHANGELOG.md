@@ -5,6 +5,36 @@ as the release notes.
 
 ## [Unreleased]
 
+### ✨ Highlights
+
+- 🛠️ **Fix Rules is much easier to understand**: pick one fix, then compare your rules *before* and *after*.
+- 💾 **Export just your firewall**, also as a backup right before applying a fix.
+- 🎁 **What's New** shows the release notes after an update.
+- 🔄 **Check for Updates** now matches the app's look.
+
+### 🆕 New
+
+#### Fix Rules
+- Separate fixes instead of tick boxes. Each says in plain words what it does, and one is marked **Recommended**.
+- A side-by-side **before and after** comparison with **Removed**, **Added** and **Order changed** labels.
+- Rules are described in plain words, e.g. *Block SSH (port 22/tcp) from anyone*, and every fix says **what it means for you**.
+- **Save Backup & Apply** saves your current firewall to a file first.
+- **Re-check Rules** reads your rules again so you never see old advice. The time of the last check is shown.
+
+#### Firewall-only export
+- Saves your rules in order with their labels, the Incoming/Outgoing defaults and the on/off state.
+- Find it in **System Firewall → Export**, **Settings → Firewall Only** and the **File** menu.
+- Restore it with **Import**. Your app settings are not touched.
+
+#### What's New
+- Shown once after an update, with everything that changed since the version you had.
+- Open it again from **Help → What's New** or the bottom of Settings.
+
+### 🎨 Improved
+
+- **Check for Updates** opens inside the app with your theme, and shows the new version's release notes before you download.
+  It is also available at the bottom of Settings.
+
 ## [1.4.0] - 2026-12-22
 
 ### ✨ Highlights

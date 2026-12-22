@@ -229,6 +229,7 @@ function planRuleFix(input, { order = true, cleanup = true, exceptions = false, 
     rules.forEach((late, j) => {
         const above = [];
         rules.slice(0, j).forEach(early => {
+            if (isLoopbackAllow(early) || isLoopbackAllow(late)) return; // no effect, so its place does not matter
             if (early.opaque || late.opaque || RANK[early.action] === RANK[late.action] || !overlaps(early, late)) return;
             if ((order && bypasses(early, late)) || (exceptions && deadException(early, late))) { first.get(early).push(late); above.push(early); } else first.get(late).push(early);
         });

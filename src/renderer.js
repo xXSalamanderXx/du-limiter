@@ -1,5 +1,5 @@
 'use strict';
-/* global THEMES, applyTheme, INFO, FIREWALL_SERVICES, LAN_SUBNETS, parseRule, ruleKey, ruleCommand, analyseRules, planRuleFix, isBroadAllow, isV6Only */  // provided by themes.js, guide.js and rules.js
+/* global THEMES, applyTheme, INFO, FIREWALL_SERVICES, LAN_SUBNETS, parseRule, ruleKey, ruleCommand, analyseRules, planRuleFix, isBroadAllow, isV6Only, renderMarkdown */  // provided by themes.js, guide.js, rules.js and markdown.js
 
 const FONT_SIZES = { 'tiny': '12px', 'small': '14px', 'medium': '16px', 'large': '18px', 'massive': '22px' };
 const GRAPH_POINTS = 50;
@@ -15,7 +15,7 @@ let lastNetworkStats = { rx: 0, tx: 0, timestamp: 0 };
 let pendingUfwCommands = [];
 let ufwRulesCount = 0;
 let stagedOrder = null; // rules in the order dragged by the user, until applied or undone
-let ufwState = { loaded: false, active: false, incoming: null, outgoing: null, logging: null, rules: [] };
+let ufwState = { loaded: false, active: false, incoming: null, outgoing: null, logging: null, rules: [], checkedAt: null };
 let pendingQuick = {}; // cards changed while auto-save is off: { ssh: 'allow' }
 
 const $ = (id) => document.getElementById(id);
@@ -44,6 +44,7 @@ function activePidKeys() {
 // ------------- STARTUP -------------
 document.addEventListener('DOMContentLoaded', async () => {
     try {
+        const usedBefore = localStorage.getItem('du-limiter-theme') !== null; // set on every start
         const saved = await window.api.loadSettings();
         if (saved && typeof saved === 'object') currentSettings = { ...currentSettings, ...saved };
         if (!THEMES[currentSettings.theme]) currentSettings.theme = 'dark';
@@ -53,7 +54,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.fontSize = FONT_SIZES[currentSettings.fontSize] || '16px';
 
         setupSettingsModal(); setupSupportModal(); setupTabs(); setupLinks(); setupConfirmModal();
-        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen(); setupInfoPopup(); setupFullWindow(); setupFirewallLog();
+        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen(); setupInfoPopup(); setupFullWindow(); setupFirewallLog(); setupUpdateDialogs();
         window.api.onConfigImported(() => location.reload());
         window.api.onCloseBehaviorChanged((value) => {
             currentSettings.closeBehavior = value;
@@ -99,7 +100,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             await Promise.all([loadInterfaces(), loadProcesses()]);
         });
         setupLiveSpeedInterval();
-        checkDependencies();
+        await checkDependencies();
+        await showWhatsNewAfterUpdate(usedBefore);
     } catch (err) {
         console.error('Startup failed:', err);
         showToast('Startup error', String(err && err.message || err), true);
@@ -275,7 +277,7 @@ async function loadUfwRules(status) {
     if (incoming) $('ufwDefaultIn').value = incoming;
     if (outgoing) $('ufwDefaultOut').value = outgoing;
     const logMatch = verbose.match(/Logging:\s+(off|on \((\w+)\))/);
-    ufwState = { loaded: true, active: !isInactive, incoming, outgoing, logging: logMatch ? logMatch[2] || 'off' : null, rules: added.split('\n').filter(l => l.startsWith('ufw ')).map(parseRule) };
+    ufwState = { loaded: true, active: !isInactive, incoming, outgoing, logging: logMatch ? logMatch[2] || 'off' : null, rules: added.split('\n').filter(l => l.startsWith('ufw ')).map(parseRule), checkedAt: new Date() };
     stagedOrder = null;
     renderFirewallState();
     renderLogNotice();
@@ -475,54 +477,203 @@ function deleteUfwRule(rule) {
     });
 }
 
-// ------------- FIX RULE ORDER -------------
-let fixPlan = null;
-
-function renderFixPlan() {
-    const rules = shownRules();
-    const on = (id) => $(id).checked;
-    fixPlan = planRuleFix(rules, { order: on('fixOrder'), cleanup: on('fixCleanup'), exceptions: on('fixExceptions'), tighten: on('fixTighten') });
-    const item = (color, title, rule, why) => `<li class="py-2 border-b border-themeborder last:border-0"><b class="font-extrabold" style="color: var(${color})">${title}</b> <span class="font-bold text-themetext">${escapeHtml(describeRule(rule))}</span><span class="block text-xs font-semibold text-thememuted mt-0.5">${escapeHtml(why)}</span></li>`;
-    const changes = [
-        ...fixPlan.moved.map(m => item('--c-blue', '↑ Move up', m.rule, `Above ${ruleNumbers(m.above)}, which matched first`)),
-        ...fixPlan.removed.map(x => item('--c-red', '✕ Remove', x.rule, `Rule ${positionList([x.rule])}: ${x.text}${x.by ? ` "${describeRule(x.by)}"` : ''}`))
-    ];
-    const changed = fixPlan.rules.length !== rules.length || fixPlan.rules.some((r, i) => r !== rules[i]) || !!stagedOrder;
-    $('fixChanges').innerHTML = changes.length ? changes.join('') : '<li class="py-3 text-center font-bold text-thememuted">Nothing to change with these choices.</li>';
-    $('fixResult').innerHTML = fixPlan.rules.map(r => `<li class="py-1">${escapeHtml(describeRule(r))}</li>`).join('');
-    $('fixCount').textContent = `${rules.length} → ${fixPlan.rules.length} rules`;
-    $('fixApplyBtn').disabled = !changed;
+// ------------- FIX RULES -------------
+/** A rule in plain words: "Block SSH (22/tcp) from anyone". */
+const SHORT_NAMES = { smb: 'file sharing', ssh: 'SSH', media: 'Plex / Jellyfin', phone: 'KDE Connect', desktop: 'remote desktop', printer: 'printer sharing', steam: 'Steam Remote Play', web: 'web server' };
+function plainRule(r) {
+    if (r.opaque) return r.line.replace(/^ufw /, '');
+    const verb = { allow: 'Allow', deny: 'Block', reject: 'Refuse', limit: 'Limit attempts to' }[r.action];
+    const origin = ruleOrigin(r);
+    const ports = r.app || (r.ports ? `${r.ports.length === 1 && r.ports[0][0] === r.ports[0][1] ? 'port' : 'ports'} ${portText(r.ports)}${r.proto ? `/${r.proto}` : ''}` : r.proto ? `all ${r.proto.toUpperCase()}` : 'everything');
+    const what = origin && SHORT_NAMES[origin.svc.id] ? `${SHORT_NAMES[origin.svc.id]} (${ports})` : ports;
+    const from = r.from ? r.from.text : 'anyone';
+    const to = r.to ? r.to.text : null;
+    const sport = r.sport ? ` using source port ${portText(r.sport)}` : '';
+    const iface = r.chain === 'fwd' ? `${r.ifaceIn ? `, in on ${r.ifaceIn}` : ''}${r.ifaceOut ? `, out on ${r.ifaceOut}` : ''}` : (r.ifaceIn || r.ifaceOut) ? ` on ${r.ifaceIn || r.ifaceOut}` : '';
+    if (r.chain === 'out') return `${verb} ${what} going out to ${to || 'anywhere'}${r.from ? ` from ${from}` : ''}${sport}${iface}`;
+    return `${verb} ${what} from ${from}${to ? ` to ${to}` : ''}${sport}${iface}${r.chain === 'fwd' ? ' (forwarded)' : ''}`;
 }
 
-function closeFix() { closeInfo(); $('fixModal').classList.replace('flex', 'hidden'); }
+/** Each fix is one choice. The ones that do nothing for these rules are hidden or shown as done. */
+const RULE_FIXES = [
+    {
+        id: 'both', options: { order: true, cleanup: true }, title: 'Repair and tidy up', always: false,
+        text: 'Makes your block rules work and removes rules you do not need. What you allowed on purpose keeps working.',
+        means: (p) => `${blockedText(p)} Everything else you allowed keeps working. The removed rules made no difference.${lockdownHint(p)}`
+    },
+    {
+        id: 'tighten', options: { order: true, cleanup: true, tighten: true }, title: 'Lock down my network',
+        text: 'The safest choice. Devices on your network can only use the services you allowed one by one, instead of everything on this computer.',
+        means: (p) => `Devices on your network can no longer reach everything on this computer. ${stillAllowedText(p)}${ufwState.incoming === 'allow' ? ' Your Incoming default is Allow, so set it to Deny as well or this has little effect.' : ''} Anything else that relied on it stops working until you allow it on its card.`
+    },
+    {
+        id: 'order', options: { order: true, cleanup: false }, title: 'Only repair my block rules', always: true,
+        text: 'Moves block rules above the "allow" rules that let connections through before the block is read. Removes nothing.',
+        done: 'All your block rules are working.',
+        means: (p) => `${blockedText(p)} No rules are removed.`
+    },
+    {
+        id: 'cleanup', options: { order: false, cleanup: true }, title: 'Only remove rules I do not need', always: true,
+        text: 'Removes rules that another rule already covers. Changes nothing about what is allowed or blocked.',
+        done: 'You have no unneeded rules.',
+        means: (p) => `Nothing changes in what is allowed or blocked. Your list just gets shorter and easier to read.${lockdownHint(p)}`
+    },
+    {
+        id: 'exceptions', options: { order: false, cleanup: false, exceptions: true }, title: 'Make my blocked exceptions work',
+        text: 'Some "allow" rules sit below a block and do nothing. This moves them up, which opens that access. Only choose it if you want that.',
+        means: (p) => `This opens access that is blocked now: ${p.moved.map(m => plainRule(m.rule)).join('; ')}.`
+    }
+];
+
+const listText = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const ruleSubject = (r) => { const o = ruleOrigin(r); return (o && SHORT_NAMES[o.svc.id]) || (r.ports || r.app ? ruleParts(r).to : `traffic from ${ruleParts(r).from}`); };
+
+function blockedText(plan) {
+    const names = [...new Set(plan.moved.map(m => ruleSubject(m.rule)))];
+    return names.length ? `Your block on ${listText(names)} will really work, also for devices that could get past it until now.` : 'Your block rules already work.';
+}
+
+/** Tidying removes the per-service rules that locking down would keep, so say so before it is too late. */
+function lockdownHint(plan) {
+    return plan.removed.some(x => x.by && isBroadAllow(x.by) && !isBroadAllow(x.rule))
+        ? ' Want "Lock down my network"? Choose that one instead of this, because it needs some of the rules removed here.' : '';
+}
+
+function stillAllowedText(plan) {
+    const names = [...new Set(plan.rules.filter(r => r.chain === 'in' && r.action === 'allow').map(r => {
+        const o = ruleOrigin(r);
+        return o && o.svc.id === 'docker' ? 'Docker containers' : ruleSubject(r);
+    }))];
+    return names.length ? `Still allowed: ${listText(names)}.` : 'No services are allowed one by one yet, so nothing on this computer can be reached.';
+}
+
+/** Compare two rule lists. "Order changed" marks as few rules as possible, preferring `moved`. */
+function diffRules(before, after, moved) {
+    const kept = after.filter(r => before.includes(r) && !moved.includes(r));
+    // Longest run of rules that kept their relative order; whatever is outside it was moved.
+    const best = kept.map(r => [r]);
+    kept.forEach((r, i) => kept.slice(0, i).forEach((q, k) => {
+        if (before.indexOf(q) < before.indexOf(r) && best[k].length + 1 > best[i].length) best[i] = [...best[k], r];
+    }));
+    const still = new Set(best.reduce((a, b) => (b.length > a.length ? b : a), []));
+    const state = (r) => (!after.includes(r) ? 'removed' : !before.includes(r) ? 'added' : still.has(r) ? 'same' : 'moved');
+    const all = [...before, ...after.filter(r => !before.includes(r))];
+    return { state, count: (kind) => all.filter(r => state(r) === kind).length };
+}
+
+const DIFF_LABELS = { removed: 'Removed', added: 'Added', moved: 'Order changed', same: 'No change' };
+const samePlan = (a, b) => a.rules.length === b.rules.length && a.rules.every((r, i) => r === b.rules[i]);
+let currentFix = null; // { fix, plan } while the comparison is open
+
+function setFixStep(preview) {
+    $('fixChoose').classList.toggle('hidden', preview);
+    $('fixPreview').classList.toggle('hidden', !preview);
+    $('fixPreview').classList.toggle('flex', preview);
+    if (!preview) currentFix = null;
+    closeInfo();
+}
+
+function showFixChoices() {
+    const rules = ufwState.rules;
+    const base = { rules };
+    const plans = RULE_FIXES.map(fix => ({ fix, plan: planRuleFix(rules, { order: false, cleanup: false, ...fix.options }) }));
+    const plan = (id) => plans.find(p => p.fix.id === id).plan;
+    const visible = plans.filter(({ fix, plan: p }) => {
+        if (fix.always) return true;
+        if (fix.id === 'both') return !samePlan(plan('order'), base) && !samePlan(plan('cleanup'), base);
+        if (fix.id === 'tighten') return rules.some(isBroadAllow);
+        return !samePlan(p, base);
+    });
+    const recommended = ['both', 'order', 'cleanup'].find(id => visible.some(v => v.fix.id === id && !samePlan(v.plan, base)));
+    const bypassed = analyseRules(rules).filter(a => a.bypassedBy.length).length;
+    $('fixTitle').textContent = 'Fix Rules';
+    $('fixSubtitle').textContent = !rules.length ? 'You have no rules yet.'
+        : recommended ? `${bypassed ? `${bypassed} block rule${bypassed === 1 ? ' is' : 's are'} not fully working. ` : ''}Pick a fix to compare your rules before and after. Nothing changes yet.`
+            : '✓ No problems found in your rules.';
+    $('fixChecked').textContent = ufwState.checkedAt ? ufwState.checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'never';
+    $('fixChoose').innerHTML = visible.map(({ fix, plan: p }) => {
+        const nothing = samePlan(p, base);
+        const diff = diffRules(rules, p.rules, p.moved.map(m => m.rule));
+        const tags = ['removed', 'moved'].filter(k => diff.count(k)).map(k => `<span class="diff-tag ${k}">${diff.count(k)} ${DIFF_LABELS[k].toLowerCase()}</span>`).join(' ');
+        const badge = fix.id === recommended ? '<span class="diff-tag added ml-2">Recommended</span>' : fix.id === 'tighten' ? '<span class="diff-tag same ml-2">Safest</span>' : '';
+        return `<div class="fix-card ${nothing ? 'done' : ''} ${fix.id === recommended ? 'recommended' : ''}">
+                <div class="min-w-0"><h4 class="font-extrabold text-base text-themetext">${fix.title}${badge}</h4>
+                    <p class="text-sm font-semibold text-thememuted mt-1">${nothing ? `✓ ${fix.done}` : fix.text}</p>${nothing ? '' : `<p class="mt-2 space-x-1">${tags}</p>`}</div>
+                ${nothing ? '' : `<button data-fix="${fix.id}" class="flex-shrink-0 px-5 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition">Compare</button>`}
+            </div>`;
+    }).join('');
+    setFixStep(false);
+}
+
+function showFixPreview(id) {
+    const fix = RULE_FIXES.find(f => f.id === id);
+    const before = ufwState.rules;
+    const plan = planRuleFix(before, { order: false, cleanup: false, ...fix.options });
+    const diff = diffRules(before, plan.rules, plan.moved.map(m => m.rule));
+    setFixStep(true);
+    hideToast(); // it would cover the Apply button
+    currentFix = { fix, plan };
+    $('fixTitle').textContent = fix.title;
+    $('fixSubtitle').textContent = 'Compare your rules. Nothing changes until you press an Apply button.';
+    $('fixMeans').textContent = fix.means(plan);
+    $('fixCounts').innerHTML = ['removed', 'added', 'moved', 'same'].map(k => `<span class="diff-tag ${k}">${diff.count(k)} ${DIFF_LABELS[k]}</span>`).join('');
+    const why = new Map(plan.removed.map(x => [x.rule, x.by ? `Not needed: "${plainRule(x.by)}" already covers it` : x.text]));
+    const count = (n) => `(${n} rule${n === 1 ? '' : 's'}, read from top to bottom)`;
+    const row = (r, i, note) => `<li class="diff-row ${diff.state(r)}"><span class="w-6 flex-shrink-0 font-mono font-bold text-thememuted">${i + 1}</span>
+            <span class="flex-1 min-w-0"><span class="diff-name font-bold">${escapeHtml(plainRule(r))}</span>${note ? `<span class="block text-xs font-semibold text-thememuted mt-0.5">${escapeHtml(note)}</span>` : ''}</span>
+            ${diff.state(r) === 'same' ? '' : `<span class="diff-tag ${diff.state(r)}">${DIFF_LABELS[diff.state(r)]}</span>`}</li>`;
+    $('fixBefore').innerHTML = before.map((r, i) => row(r, i, why.get(r) || (diff.state(r) === 'moved' ? `Moves to number ${plan.rules.indexOf(r) + 1}` : ''))).join('');
+    $('fixAfter').innerHTML = plan.rules.map((r, i) => row(r, i, diff.state(r) === 'moved' ? `Was number ${before.indexOf(r) + 1}` : '')).join('') || '<li class="p-6 text-center text-sm font-bold text-thememuted">No rules left. The Incoming and Outgoing defaults decide everything.</li>';
+    $('fixBeforeCount').textContent = count(before.length);
+    $('fixAfterCount').textContent = count(plan.rules.length);
+    $('fixBefore').scrollTop = 0; $('fixAfter').scrollTop = 0;
+}
+
+function closeFix() { setFixStep(false); $('fixModal').classList.replace('flex', 'hidden'); }
 
 function openFix() {
     if (!ufwState.active) { showToast('Firewall Is Off', "Turn it on, or press 'Authenticate & Refresh' first.", true); return; }
-    closeInfo();
-    const rules = shownRules();
-    const all = planRuleFix(rules, { exceptions: true });
-    const base = planRuleFix(rules);
-    const dead = all.moved.length > base.moved.length;
-    const broad = rules.filter(isBroadAllow);
-    $('fixOrder').checked = true; $('fixCleanup').checked = true; $('fixExceptions').checked = false; $('fixTighten').checked = false;
-    $('fixExceptionsRow').classList.toggle('hidden', !dead);
-    $('fixTightenRow').classList.toggle('hidden', !broad.length);
-    $('fixTightenRules').textContent = `This removes ${ruleNumbers(broad)}`;
-    renderFixPlan();
+    if (stagedOrder) { showToast('Order Not Applied Yet', "Press 'Apply Order' or 'Undo' above the rules first.", true); return; }
+    showFixChoices();
     $('fixModal').classList.replace('hidden', 'flex');
+}
+
+/** Read the rules from the system again, so advice is never based on an old list. */
+async function recheckRules() {
+    const before = ufwState.checkedAt;
+    await withLoading('Re-checking Rules...', () => loadUfwRules());
+    if (ufwState.checkedAt === before) return; // failed or cancelled: an error is already shown
+    if (!$('fixModal').classList.contains('hidden')) { if (ufwState.active) showFixChoices(); else closeFix(); }
+    const problems = ufwState.active ? analyseRules(ufwState.rules).filter(a => a.bypassedBy.length || a.redundant).length : 0;
+    showToast('Rules Re-checked', !ufwState.active ? 'The firewall is off.' : problems ? `${problems} rule${problems === 1 ? '' : 's'} could be improved.` : 'No problems found.');
+}
+
+async function applyFix(withBackup) {
+    const { plan } = currentFix;
+    if (withBackup) {
+        const res = await window.api.exportFirewall(true);
+        if (!res.success) { showToast('Fix Not Applied', res.canceled ? 'No backup was saved, so nothing was changed.' : 'The backup could not be saved, so nothing was changed.', true); return; }
+    }
+    if (!currentFix || currentFix.plan !== plan) return; // closed while the save window was open
+    const done = await applyRuleList(plan.rules, withBackup ? 'Your rules are fixed and the backup is saved.' : 'Your rules are fixed.');
+    if (done) closeFix();
 }
 
 function setupFixRules() {
     $('fixRulesBtn').addEventListener('click', openFix);
     $('fixBannerBtn').addEventListener('click', openFix);
-    ['fixOrder', 'fixCleanup', 'fixExceptions', 'fixTighten'].forEach(id => $(id).addEventListener('change', renderFixPlan));
-    $('fixCancelBtn').addEventListener('click', closeFix);
+    $('fixBannerRecheckBtn').addEventListener('click', recheckRules);
+    $('fixRecheckBtn').addEventListener('click', recheckRules);
+    $('fixCloseBtn').addEventListener('click', closeFix);
+    $('fixBackBtn').addEventListener('click', showFixChoices);
     $('fixModal').addEventListener('click', (e) => { if (e.target === $('fixModal')) closeFix(); });
-    $('fixApplyBtn').addEventListener('click', async () => {
-        const plan = fixPlan;
-        closeFix();
-        await applyRuleList(plan.rules, `Rules fixed: ${plan.moved.length} moved, ${plan.removed.length} removed.`);
+    $('fixChoose').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-fix]');
+        if (btn) showFixPreview(btn.dataset.fix);
     });
+    $('fixApplyBtn').addEventListener('click', () => applyFix(false));
+    $('fixBackupApplyBtn').addEventListener('click', () => applyFix(true));
+    $('fwExportBtn').addEventListener('click', () => window.api.exportFirewall(false));
 }
 
 // ------------- FIREWALL SERVICE CARDS -------------
@@ -750,9 +901,12 @@ function setupFullWindow() {
     // Capture phase: runs before the popup/dialog handlers, so Esc closes only the topmost thing.
     window.addEventListener('keydown', (e) => {
         const modalOpen = ['settingsModal', 'supportModal', 'depsModal'].some(id => !$(id).classList.contains('hidden'));
+        if (e.key === 'Escape' && !infoAnchor && !confirmState) {
+            const top = ['updateModal', 'whatsNewModal'].find(isDialogOpen);
+            if (top) { setDialog(top, false); e.stopImmediatePropagation(); return; }
+        }
         if (e.key !== 'Escape' || infoAnchor || confirmState || modalOpen || e.target.tagName === 'SELECT') return;
-        if (!$('fixModal').classList.contains('hidden')) closeFix();
-        else if (!$('fwLogView').classList.contains('hidden')) closeFirewallLog();
+        if (!$('fixModal').classList.contains('hidden')) { if (currentFix) showFixChoices(); else closeFix(); } else if (!$('fwLogView').classList.contains('hidden')) closeFirewallLog();
         else setFullWindow(false);
     }, true);
 }
@@ -921,6 +1075,67 @@ function setupInfoPopup() {
     document.addEventListener('scroll', (e) => { if (e.target !== $('infoBody')) placeInfo(); }, true);
 }
 
+// ------------- UPDATES & WHAT'S NEW -------------
+const isDialogOpen = (id) => !$(id).classList.contains('hidden');
+function setDialog(id, open) {
+    $(id).classList.toggle('hidden', !open);
+    $(id).classList.toggle('flex', open);
+}
+
+let updateRun = 0;
+async function runUpdateCheck() {
+    const run = ++updateRun;
+    const show = (state, title, text, { notes = '', retry = false, open = '' } = {}) => {
+        $('updateIcon').querySelectorAll('[data-state]').forEach(el => el.classList.toggle('hidden', el.dataset.state !== state));
+        $('updateTitle').textContent = title;
+        $('updateText').textContent = text;
+        $('updateNotes').innerHTML = notes ? renderMarkdown(notes) : '';
+        $('updateNotes').classList.toggle('hidden', !notes);
+        $('updateRetryBtn').classList.toggle('hidden', !retry);
+        $('updateOpenBtn').classList.toggle('hidden', !open);
+        $('updateOpenBtn').textContent = open;
+        $('updateCloseBtn').textContent = state === 'newer' ? 'Later' : 'Close';
+    };
+    show('checking', 'Checking for updates...', 'Asking GitHub for the latest version.');
+    setDialog('updateModal', true);
+    // Long enough to see that something happened, even on a fast connection.
+    const [res] = await Promise.all([window.api.checkUpdates(), new Promise(r => setTimeout(r, 700))]);
+    if (run !== updateRun) return;
+    if (!res.ok) show('failed', 'Could not check for updates', `${res.error} Check your internet connection, or look at the releases page.`, { retry: true, open: 'Open Releases Page' });
+    else if (res.newer) show('newer', `DU Limiter ${res.latest} is available`, `You have version ${res.current}. Download the new AppImage and use it instead of the old one.`, { notes: res.notes, open: 'Download' });
+    else show('current', "You're up to date", `DU Limiter ${res.current} is the latest version.`);
+}
+
+async function openWhatsNew(since) {
+    const releases = await window.api.getReleaseNotes(since);
+    if (!releases.length) return false;
+    $('whatsNewVersion').textContent = `Version ${releases[0].version}${releases[0].date ? ` · ${releases[0].date}` : ''}`;
+    $('whatsNewNotes').innerHTML = releases.map((r, i) => (i ? `<h3>Version ${escapeHtml(r.version)}</h3>` : '') + renderMarkdown(r.notes)).join('');
+    setDialog('whatsNewModal', true);
+    $('whatsNewNotes').scrollTop = 0;
+    return true;
+}
+
+/** Once after an update. A first install has nothing to compare with, so it is only remembered. */
+async function showWhatsNewAfterUpdate(usedBefore) {
+    const { version } = await window.api.getAppInfo();
+    const last = currentSettings.lastSeenVersion;
+    if (last === version) return;
+    if (last || usedBefore) await openWhatsNew(last);
+    currentSettings.lastSeenVersion = version;
+    saveSettings();
+}
+
+function setupUpdateDialogs() {
+    window.api.onOpenUpdateCheck(runUpdateCheck);
+    window.api.onOpenWhatsNew(() => openWhatsNew());
+    $('settingsUpdateLink').addEventListener('click', runUpdateCheck);
+    $('settingsWhatsNewLink').addEventListener('click', () => openWhatsNew());
+    $('updateRetryBtn').addEventListener('click', runUpdateCheck);
+    for (const id of ['whatsNewCloseBtn', 'whatsNewDoneBtn']) $(id).addEventListener('click', () => setDialog('whatsNewModal', false));
+    $('updateCloseBtn').addEventListener('click', () => { updateRun++; setDialog('updateModal', false); });
+}
+
 // ------------- MODALS -------------
 function setupSupportModal() {
     const m = $('supportModal'); const b = $('supportBox');
@@ -972,6 +1187,12 @@ function showConfirm(title, message, btnStyle, btnText, onConfirm, onCancel) {
     setTimeout(() => { modal.classList.remove('opacity-0'); $('confirmBox').classList.remove('scale-95'); btn.focus(); }, 10);
 }
 
+function hideToast() {
+    clearTimeout(toastTimeout);
+    $('toast').classList.replace('translate-y-0', 'translate-y-16');
+    $('toast').classList.replace('opacity-100', 'opacity-0');
+}
+
 function showToast(title, details = null, isError = false) {
     clearTimeout(toastTimeout);
     const toast = $('toast'); const sub = $('toastSubMsg'); const icon = $('toastIcon');
@@ -983,7 +1204,7 @@ function showToast(title, details = null, isError = false) {
     icon.innerHTML = isError
         ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>'
         : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>';
-    toastTimeout = setTimeout(() => { toast.classList.replace('translate-y-0', 'translate-y-16'); toast.classList.replace('opacity-100', 'opacity-0'); }, isError ? 7000 : 4000);
+    toastTimeout = setTimeout(hideToast, isError ? 7000 : 4000);
 }
 
 function updateDashboardStats() {
@@ -1296,7 +1517,7 @@ function resetAll() {
         async () => {
             showToast('Resetting Process Limits...', 'Removing active process rules.');
             try { await resetAllRules(); } catch (err) { showToast('Reset failed', String(err), true); return; }
-            const keep = ['theme', 'fontSize', 'hideGraphs', 'refreshInterval', 'autoSave', 'lastInterface', 'sortColumn', 'sortDirection', 'closeBehavior', 'depsDismissed'];
+            const keep = ['theme', 'fontSize', 'hideGraphs', 'refreshInterval', 'autoSave', 'lastInterface', 'sortColumn', 'sortDirection', 'closeBehavior', 'depsDismissed', 'lastSeenVersion'];
             currentSettings = Object.fromEntries(keep.filter(k => k in currentSettings).map(k => [k, currentSettings[k]]));
             await saveSettings();
             renderTable();
@@ -1364,6 +1585,7 @@ function setupSettingsModal() {
         await saveSettings(); // the export reads the saved file
         await window.api.exportConfig();
     });
+    $('exportFirewallBtn').addEventListener('click', () => window.api.exportFirewall(false));
     $('importConfigBtn').addEventListener('click', () => window.api.importConfig());
 
     $('purgeSettingsBtn').addEventListener('click', () => {

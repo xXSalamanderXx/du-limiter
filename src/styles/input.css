@@ -109,3 +109,31 @@ tr.just-moved > td { animation: just-moved 1.2s ease-out; }
 .rule-badge.sure { color: var(--c-blue-text); background-color: var(--c-blue); border-color: var(--c-blue); }
 .rule-badge.likely { color: var(--c-blue); border-color: var(--c-blue); border-style: dashed; }
 .rule-badge.custom { color: var(--text-main); border-color: color-mix(in srgb, var(--text-main) 35%, transparent); }
+
+/* Fix Rules: choices and before/after comparison */
+.fix-card { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; padding: 1rem 1.25rem; border: 2px solid var(--bg-border); border-radius: 0.75rem; background-color: var(--bg-main); }
+.fix-card.recommended { border-color: var(--c-green); }
+.fix-card.done { opacity: 0.6; }
+.diff-tag { display: inline-block; vertical-align: middle; line-height: 1.4; flex-shrink: 0; padding: 0.15rem 0.5rem; border-radius: 0.375rem; font-size: 0.6875rem; font-weight: 800; white-space: nowrap; }
+.diff-tag.removed { background-color: var(--c-red); color: var(--c-red-text); }
+.diff-tag.added { background-color: var(--c-green); color: var(--c-green-text); }
+.diff-tag.moved { background-color: var(--c-blue); color: var(--c-blue-text); }
+.diff-tag.same { border: 1px solid color-mix(in srgb, var(--text-main) 30%, transparent); color: var(--text-main); }
+.diff-row { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.5rem 1rem; border-bottom: 1px solid var(--bg-border); border-left: 4px solid transparent; font-size: 0.8125rem; color: var(--text-main); }
+.diff-row.removed { border-left-color: var(--c-red); background-color: color-mix(in srgb, var(--c-red) 10%, transparent); }
+.diff-row.removed .diff-name { text-decoration: line-through; }
+.diff-row.added { border-left-color: var(--c-green); background-color: color-mix(in srgb, var(--c-green) 12%, transparent); }
+.diff-row.moved { border-left-color: var(--c-blue); background-color: color-mix(in srgb, var(--c-blue) 14%, transparent); }
+
+/* Release notes (rendered by markdown.js) */
+.release-notes { color: var(--text-main); font-size: 0.875rem; line-height: 1.55; }
+.release-notes h3 { font-size: 1.125rem; font-weight: 800; margin: 0.75rem 0 0.25rem; color: var(--primary); }
+.release-notes h4 { font-size: 1rem; font-weight: 800; margin: 1rem 0 0.35rem; }
+.release-notes h5 { font-weight: 800; margin: 0.75rem 0 0.25rem; }
+.release-notes ul { list-style: disc; padding-left: 1.25rem; }
+.release-notes li { margin: 0.2rem 0; }
+.release-notes p { margin: 0.4rem 0; }
+.release-notes b { font-weight: 700; }
+.release-notes code { font-size: 0.8125rem; padding: 0.05rem 0.3rem; border-radius: 0.25rem; background-color: color-mix(in srgb, var(--text-main) 12%, transparent); overflow-wrap: anywhere; }
+.release-notes table { width: 100%; margin: 0.5rem 0; border-collapse: collapse; }
+.release-notes th, .release-notes td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--bg-border); }

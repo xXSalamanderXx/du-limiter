@@ -237,6 +237,7 @@
                     <button id="ufwDeleteAllBtn" class="font-extrabold bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)] px-4 py-2.5 rounded-xl transition shadow-sm text-xs">Delete All Rules</button>
                     <button id="ufwResetBtn" class="font-extrabold bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)] px-4 py-2.5 rounded-xl transition shadow-sm text-xs">Factory Reset</button>
                     <div class="w-px h-6 bg-themeborder mx-1"></div>
+                    <button id="fwExportBtn" title="Save your firewall rules, defaults and on/off state to a file" class="bg-themebg flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm">Export</button>
                     <button id="fwLogsBtn" class="bg-themebg flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm"><span class="live-dot rounded-full h-2 w-2 mr-2"></span>Live Logs</button>
                     <button id="ufwRefreshRulesBtn" class="text-xs font-bold bg-themebg border border-themeborder px-4 py-2.5 rounded-xl text-themetext hover:text-themeprimary transition shadow-sm flex items-center">
                         <svg class="w-3.5 h-3.5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path></svg> Authenticate & Refresh
@@ -245,7 +246,10 @@
             </div>
             <div id="fixBanner" class="hidden items-center justify-between gap-4 px-6 py-3 border-b border-themeborder text-sm font-bold text-themetext" style="background-color: color-mix(in srgb, var(--c-red) 14%, transparent)">
                 <span>⚠ <span id="fixBannerText"></span></span>
-                <button id="fixBannerBtn" class="flex-shrink-0 px-4 py-2 rounded-lg text-xs font-extrabold bg-[var(--c-green)] text-[var(--c-green-text)] hover:opacity-80 transition">Review Fix</button>
+                <span class="flex space-x-2 flex-shrink-0">
+                    <button id="fixBannerRecheckBtn" title="Read your rules again, in case they changed" class="px-4 py-2 rounded-lg text-xs font-bold bg-themebg border border-themeborder text-themetext hover:opacity-80 transition">Re-check Rules</button>
+                    <button id="fixBannerBtn" class="flex-shrink-0 px-4 py-2 rounded-lg text-xs font-extrabold bg-[var(--c-green)] text-[var(--c-green-text)] hover:opacity-80 transition">See Fixes</button>
+                </span>
             </div>
             <div id="orderBar" class="hidden items-center justify-between gap-4 px-6 py-3 border-b border-themeborder text-sm font-bold text-themetext" style="background-color: color-mix(in srgb, var(--c-amber) 16%, transparent)">
                 <span>Order changed. It is not active until you apply it.</span>
@@ -343,37 +347,89 @@
         </div>
     </div>
 
-    <!-- Fix Rules: nothing changes until Apply is pressed -->
+    <!-- Fix Rules: pick one fix, compare before and after, then apply -->
     <div id="fixModal" class="fixed inset-0 bg-black/70 z-[90] hidden items-center justify-center p-4">
-        <div role="dialog" aria-labelledby="fixTitle" class="bg-themecard w-[48rem] max-w-full max-h-full rounded-2xl shadow-2xl p-7 border border-themeborder flex flex-col">
-            <h3 id="fixTitle" class="text-xl font-extrabold text-themetext mb-1 flex items-center">Fix Rules<button type="button" class="info-btn ml-2" data-info="fix-rules" aria-label="More information" title="More information">i</button></h3>
-            <p class="text-sm font-semibold text-thememuted mb-4">Check the changes below. Nothing happens until you press Apply.</p>
-            <div class="space-y-3 mb-4 flex-shrink-0">
-                <label class="flex items-start space-x-3 cursor-pointer">
-                    <input type="checkbox" id="fixOrder" class="w-5 h-5 mt-0.5 flex-shrink-0 cursor-pointer" style="accent-color: var(--primary);">
-                    <span class="text-sm"><b class="text-themetext">Make block rules work</b><span class="block text-xs font-semibold text-thememuted mt-0.5">Moves them above wider "allow" rules that currently let connections through first.</span></span>
-                </label>
-                <label class="flex items-start space-x-3 cursor-pointer">
-                    <input type="checkbox" id="fixCleanup" class="w-5 h-5 mt-0.5 flex-shrink-0 cursor-pointer" style="accent-color: var(--primary);">
-                    <span class="text-sm"><b class="text-themetext">Remove rules that are not needed</b><span class="block text-xs font-semibold text-thememuted mt-0.5">Only removes rules that make no difference to what is allowed or blocked right now.</span></span>
-                </label>
-                <label id="fixExceptionsRow" class="flex items-start space-x-3 cursor-pointer">
-                    <input type="checkbox" id="fixExceptions" class="w-5 h-5 mt-0.5 flex-shrink-0 cursor-pointer" style="accent-color: var(--primary);">
-                    <span class="text-sm"><b class="text-themetext">Make blocked exceptions work</b><span class="block text-xs font-semibold text-thememuted mt-0.5">Some narrow "allow" rules sit below a block and do nothing. This opens them, so only choose it if you want that access.</span></span>
-                </label>
-                <label id="fixTightenRow" class="flex items-start space-x-3 cursor-pointer">
-                    <input type="checkbox" id="fixTighten" class="w-5 h-5 mt-0.5 flex-shrink-0 cursor-pointer" style="accent-color: var(--primary);">
-                    <span class="text-sm"><b class="text-themetext">Safer: stop allowing everything for whole networks</b><span class="block text-xs font-semibold text-thememuted mt-0.5"><span id="fixTightenRules"></span>. Devices can then only use the services you allowed one by one. Anything else that relied on it stops working.</span></span>
-                </label>
+        <div role="dialog" aria-labelledby="fixTitle" class="bg-themecard w-[66rem] max-w-full max-h-full rounded-2xl shadow-2xl p-6 border border-themeborder flex flex-col">
+            <div class="flex items-start justify-between gap-4 mb-4 flex-shrink-0">
+                <div>
+                    <h3 class="text-xl font-extrabold text-themetext flex items-center"><span id="fixTitle">Fix Rules</span><button type="button" class="info-btn ml-2" data-info="fix-rules" aria-label="More information" title="More information">i</button></h3>
+                    <p id="fixSubtitle" class="text-sm font-semibold text-thememuted mt-1"></p>
+                </div>
+                <div class="flex items-center gap-3 flex-shrink-0">
+                    <span class="text-xs font-semibold text-thememuted">Last checked: <span id="fixChecked"></span></span>
+                    <button id="fixRecheckBtn" title="Read your rules again, in case they changed" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition !py-2">Re-check Rules</button>
+                    <button id="fixCloseBtn" aria-label="Close" title="Close" class="flex-shrink-0 p-2 bg-themebg rounded-lg text-themetext hover:text-themeprimary border border-themeborder transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+                </div>
             </div>
-            <div class="flex-1 min-h-0 overflow-y-auto bg-themebg border border-themeborder rounded-xl px-4 py-2 text-sm">
-                <ul id="fixChanges"></ul>
-                <details class="mt-2 mb-1"><summary class="cursor-pointer text-xs font-bold text-thememuted py-1">Show the resulting list (<span id="fixCount"></span>)</summary><ol id="fixResult" class="list-decimal pl-6 text-xs font-semibold text-themetext"></ol></details>
+
+            <!-- Step 1: choose -->
+            <div id="fixChoose" class="flex-1 min-h-0 overflow-y-auto space-y-3"></div>
+
+            <!-- Step 2: compare -->
+            <div id="fixPreview" class="hidden flex-1 min-h-0 flex-col">
+                <div class="rounded-xl border border-themeborder bg-themebg px-4 py-3 mb-3 text-sm flex-shrink-0">
+                    <b class="text-themetext">What this means for you</b>
+                    <p id="fixMeans" class="font-semibold text-themetext mt-1"></p>
+                </div>
+                <div id="fixCounts" class="flex flex-wrap items-center gap-2 mb-3 flex-shrink-0"></div>
+                <div class="flex-1 min-h-0 grid grid-cols-2 gap-4">
+                    <section class="flex flex-col min-h-0 rounded-xl border border-themeborder overflow-hidden"><h4 class="px-4 py-2.5 bg-themebg border-b border-themeborder font-extrabold text-sm text-themetext">Before <span id="fixBeforeCount" class="font-semibold text-thememuted"></span></h4><ol id="fixBefore" class="flex-1 overflow-y-auto"></ol></section>
+                    <section class="flex flex-col min-h-0 rounded-xl border border-themeborder overflow-hidden"><h4 class="px-4 py-2.5 bg-themebg border-b border-themeborder font-extrabold text-sm text-themetext">After <span id="fixAfterCount" class="font-semibold text-thememuted"></span></h4><ol id="fixAfter" class="flex-1 overflow-y-auto"></ol></section>
+                </div>
+                <p class="text-xs font-bold text-themetext mt-3 flex-shrink-0">⚠ Using this computer over SSH or remote desktop? A block rule that starts working can disconnect you.</p>
+                <div class="flex flex-wrap items-center justify-between gap-3 mt-3 flex-shrink-0">
+                    <button id="fixBackBtn" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition">← Other Fixes</button>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button id="fixApplyBtn" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition">Apply Without Backup</button>
+                        <button id="fixBackupApplyBtn" title="Saves your current firewall to a file you can import later, then applies the fix" class="px-6 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition">Save Backup &amp; Apply</button>
+                    </div>
+                </div>
             </div>
-            <p class="text-xs font-bold text-themetext mt-4">⚠ Connected to this computer over SSH or remote desktop? A block rule that starts working can disconnect you.</p>
-            <div class="flex justify-end space-x-3 mt-4 flex-shrink-0">
-                <button id="fixCancelBtn" class="px-6 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:opacity-80 transition">Cancel</button>
-                <button id="fixApplyBtn" class="px-6 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition disabled:opacity-40 disabled:cursor-not-allowed">Apply</button>
+        </div>
+    </div>
+
+    <!-- Check for Updates -->
+    <div id="updateModal" class="fixed inset-0 bg-black/70 z-[125] hidden items-center justify-center p-4">
+        <div role="dialog" aria-labelledby="updateTitle" class="bg-themecard w-[34rem] max-w-full max-h-full rounded-2xl shadow-2xl p-7 border border-themeborder flex flex-col items-center text-center">
+            <div id="updateIcon" class="h-14 flex items-center justify-center mb-4 flex-shrink-0">
+                <span data-state="checking"><svg class="animate-spin h-12 w-12 text-themeprimary" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg></span>
+                <span data-state="current" class="hidden" style="color: var(--c-green)"><svg class="w-14 h-14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></span>
+                <span data-state="newer" class="hidden text-themeprimary"><svg class="w-14 h-14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v8m0 0l-3-3m3 3l3-3m6-1a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></span>
+                <span data-state="failed" class="hidden" style="color: var(--c-amber)"><svg class="w-14 h-14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></span>
+            </div>
+            <h3 id="updateTitle" class="text-xl font-extrabold text-themetext" aria-live="polite"></h3>
+            <p id="updateText" class="text-sm font-semibold text-thememuted mt-2"></p>
+            <div id="updateNotes" class="release-notes hidden w-full min-h-0 overflow-y-auto text-left bg-themebg border border-themeborder rounded-xl px-5 py-3 mt-4"></div>
+            <div class="flex space-x-3 mt-6 flex-shrink-0">
+                <button id="updateCloseBtn" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition">Close</button>
+                <button id="updateRetryBtn" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition">Try Again</button>
+                <button id="updateOpenBtn" data-link="releases" class="px-6 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition">Download</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- What's New: shown once after an update -->
+    <div id="whatsNewModal" class="fixed inset-0 bg-black/70 z-[120] hidden items-center justify-center p-4">
+        <div role="dialog" aria-labelledby="whatsNewTitle" class="bg-themecard w-[46rem] max-w-full max-h-full rounded-2xl shadow-2xl p-7 border border-themeborder flex flex-col">
+            <div class="flex items-center justify-between gap-4 mb-4 flex-shrink-0">
+                <div class="flex items-center space-x-4">
+                    <img src="assets/icon.png" class="w-14 h-14 rounded-xl" alt="">
+                    <div><h3 id="whatsNewTitle" class="text-xl font-extrabold text-themetext">What's New in DU Limiter</h3><p id="whatsNewVersion" class="text-sm font-semibold text-thememuted"></p></div>
+                </div>
+                <button id="whatsNewCloseBtn" aria-label="Close" title="Close" class="flex-shrink-0 p-2 bg-themebg rounded-lg text-themetext hover:text-themeprimary border border-themeborder transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+            </div>
+            <div id="whatsNewNotes" class="release-notes flex-1 min-h-0 overflow-y-auto bg-themebg border border-themeborder rounded-xl px-5 py-3"></div>
+            <div class="mt-5 text-center flex-shrink-0">
+                <p class="text-sm font-bold text-themetext mb-3">Enjoying DU Limiter? It is free and made in my spare time. A star helps others find it.</p>
+                <div class="flex flex-wrap items-center justify-center gap-3">
+                    <button data-link="repo" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition flex items-center h-12"><svg class="w-5 h-5 mr-2" viewBox="0 0 24 24" fill="#facc15" stroke="#ca8a04" stroke-width="1"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z"/></svg>Star on GitHub</button>
+                    <button data-link="profile" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition flex items-center h-12"><svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zm10-3v6m3-3h-6"></path></svg>Follow xXSalamanderXx</button>
+                    <button data-link="support" aria-label="Buy me a coffee" title="Buy me a coffee" class="transition-transform hover:scale-105"><img src="assets/bmc-button.png" class="h-12" alt="Buy me a coffee"></button>
+                </div>
+                <button id="whatsNewDoneBtn" class="px-6 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition mt-5 px-10">Continue</button>
             </div>
         </div>
     </div>
@@ -457,6 +513,10 @@
                     </div>
                 </div>
                 <div class="flex justify-between items-center">
+                    <div><h3 class="font-bold text-[var(--text-settings)] text-lg">Firewall Only</h3><p class="text-sm text-[var(--text-settings-muted)]">Rules, their order, defaults &amp; on/off. Restore with Import above.</p></div>
+                    <button id="exportFirewallBtn" class="w-56 flex-shrink-0 ml-4 px-3 py-3 rounded-xl font-bold text-sm bg-themebg text-[var(--text-settings)] border border-themeborder hover:border-themeprimary hover:text-themeprimary transition">Export Firewall</button>
+                </div>
+                <div class="flex justify-between items-center">
                     <div><h3 class="font-bold text-[var(--text-settings)] text-lg flex items-center">Auto-Save State<button type="button" class="info-btn ml-2" data-info="auto-save" aria-label="More information" title="More information">i</button></h3><p class="text-sm text-[var(--text-settings-muted)]">Saves program/firewall state instantly.</p></div>
                     <input type="checkbox" id="toggleAutoSave" class="w-6 h-6 rounded cursor-pointer" checked style="accent-color: var(--primary);">
                 </div>
@@ -470,8 +530,8 @@
                     <button id="purgeSettingsBtn" style="background-color: var(--c-reset); color: var(--c-reset-text);" class="px-5 py-2.5 rounded-xl font-bold text-base shadow-md transition hover:opacity-80 border-none">Purge All Settings</button>
                 </div>
 
-                <div class="flex justify-between items-center pt-4 mt-2 border-t border-themeborder text-sm text-[var(--text-settings-muted)] font-bold">
-                    <span>DU Limiter v<span class="app-version">1.0.0</span></span>
+                <div class="flex items-center gap-1 flex-col items-center pt-4 mt-2 border-t border-themeborder text-sm text-[var(--text-settings-muted)] font-bold">
+                    <span>DU Limiter v<span class="app-version">1.0.0</span> · <a class="ext-link" id="settingsUpdateLink">Check for Updates</a> · <a class="ext-link" id="settingsWhatsNewLink">What's New</a></span>
                     <span><a class="ext-link" data-link="repo">GitHub</a> · <a class="ext-link" data-link="issues">Report a Bug</a> · <a class="ext-link" data-link="profile">@xXSalamanderXx</a></span>
                 </div>
             </div>
@@ -521,6 +581,7 @@
 
     <script src="guide.js"></script>
     <script src="rules.js"></script>
+    <script src="markdown.js"></script>
     <script src="renderer.js"></script>
 </body>
 </html>

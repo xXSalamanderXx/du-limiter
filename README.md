@@ -41,6 +41,8 @@ with one click, and manage your UFW firewall without touching the terminal.
   copy & paste install commands for your distro (apt, dnf, pacman, zypper) and a **Restart DU Limiter** button.
 - **Backup & restore**: export/import everything (app settings, themes, process limits **and** UFW
   firewall rules, default policies and on/off state) from **Settings → Backup & Restore** or the **File** menu.
+- **Firewall-only backup**: export just your firewall (rules, order, labels, defaults, on/off) and restore it later.
+- **Update check and What's New**: see release notes inside the app after an update or before downloading one.
 - 18 colour themes, each with distinct colours for every stat and graph line; adjustable font size.
 - Works fully offline: no CDN, no telemetry.
 
@@ -136,6 +138,7 @@ src/
   main.js         Electron main process: window, tray, menu, IPC, pkexec calls, export/import
   deps.js         Startup dependency check + per-distro install commands
   rules.js        Firewall rule parser, order checks and fixes
+  markdown.js     Shows release notes
   fwlog.js        Live firewall log stream (journalctl / ufw.log through pkexec)
   preload.js      Safe bridge between the UI and the main process
   renderer.js     UI logic (process table, firewall tab, settings)
