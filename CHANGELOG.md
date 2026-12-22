@@ -5,6 +5,8 @@ as the release notes.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
 ### ✨ Highlights
 
 - ↕️ **Reorder firewall rules** by dragging them or with up/down arrows.
@@ -202,7 +204,8 @@ Alongside LAN, SMB and SSH you can now allow or block:
 - 🔗 Links to GitHub, bug reports and releases inside the app.
 - 📦 Automated AppImage builds and releases with GitHub Actions.
 
-[Unreleased]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.0.0...v1.1.0
