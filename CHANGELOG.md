@@ -5,6 +5,43 @@ as the release notes.
 
 ## [Unreleased]
 
+### ✨ Highlights
+
+- ↕️ **Reorder firewall rules** by dragging them or with up/down arrows.
+- 🛠️ **Fix Rules**: finds block rules that are being bypassed and rules that aren't needed, and fixes them for you.
+- 🏷️ **Added By** labels show which rules came from a quick card and which are your own.
+
+### 🆕 New
+
+#### Reorder rules
+- Firewall rules are checked from top to bottom and the first match wins, so the order matters.
+- Drag a rule by its dots or use its arrows, then press **Apply Order** (or **Undo**).
+
+#### Fix Rules
+- A warning appears when a block rule isn't fully working because an *allow* rule above it matches first.
+- **Fix Rules** shows every change before anything happens:
+  - moves bypassed block rules above the rules that bypass them
+  - removes rules that make no difference
+  - optional: let blocked exceptions work
+  - optional: stop allowing *everything* for whole networks, keeping only the services you allowed
+- Rules are backed up first. If anything fails, all your rules are put back.
+
+#### Added By labels
+- Rules made by quick cards are now tagged with the card's name. Matching rules from earlier versions get a dashed label.
+
+### 🎨 Improved
+
+- Firewall changes need **one password prompt instead of two**.
+- IPv4 and IPv6 copies of the same rule are shown as one row and deleted together.
+- Backups now include rule comments and rules with quoted application profiles (e.g. `'Apache Full'`).
+
+### 🐞 Fixed
+
+- 🔒 The **LAN** card's *Allow* also added rules that matched connections from **any** address to this computer's
+  local address, not only from the LAN. **If you used it before, press Allow again or use Fix Rules → Safer**, and check
+  your list for `ALLOW IN` rules *to* `10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`.
+- Cards no longer say *Blocked for everyone* when an earlier rule lets devices through. They now say *Bypassed*.
+
 ## [1.3.0] - 2026-12-22
 
 ### ✨ Highlights

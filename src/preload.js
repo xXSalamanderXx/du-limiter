@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('api', {
     applyLimit: (job) => applyLimits([job]),
     applyLimits,
     runUfw: (commands) => ipcRenderer.invoke('run-ufw', commands),
+    reorderUfw: (before, after) => ipcRenderer.invoke('reorder-ufw', before, after),
     ufwStatus: () => ipcRenderer.invoke('ufw-status'),
     startFirewallLog: () => ipcRenderer.invoke('start-fw-log'),
     stopFirewallLog: () => ipcRenderer.invoke('stop-fw-log'),

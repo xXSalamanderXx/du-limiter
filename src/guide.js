@@ -137,8 +137,16 @@ const INFO = {
     },
     'rules-list': {
         title: 'Firewall Rules',
-        about: 'Every rule that is active right now. Rules are checked from top to bottom and the first match wins, so an Allow above a Deny takes priority. Anything that matches no rule uses the Incoming/Outgoing defaults.\n\n"(v6)" marks the IPv6 copy of a rule.\n\nDelete All Rules removes the rules but keeps the firewall on. Factory Reset also restores the recommended defaults (Incoming: Deny, Outgoing: Allow) and turns the firewall on.',
-        tip: 'Export a backup in Settings before deleting or resetting. If you are connected over SSH, both buttons can lock you out.'
+        about: 'Rules are checked from top to bottom and the first match wins. A "block SSH" rule does nothing for devices that an "allow my network" rule above it already let in. Anything that matches no rule uses the Incoming/Outgoing defaults.\n\nTo change the order, drag the dots or use the arrows, then press Apply Order.\n\nMost rules cover IPv4 and IPv6 together. IPv6-only rules are always listed last.',
+        extra: ['What does "Added By" mean?', 'A filled label is a rule made by that quick card. A dashed label is the same rule without a tag: made before version 1.4, or by hand. Custom is everything else, added by you or another program.'],
+        note: 'Fix Rules finds and repairs order problems. Delete All Rules removes the rules but keeps the firewall on. Factory Reset also restores the recommended defaults (Incoming: Deny, Outgoing: Allow) and turns the firewall on.',
+        tip: 'Export a backup in Settings before big changes. If you are connected over SSH, changes here can lock you out.'
+    },
+    'fix-rules': {
+        title: 'Fix Rules',
+        about: 'Looks for rules that do not do what they say because of their order, and for rules that make no difference.\n\nA narrow "allow" above a wider "block" (allow my laptop, block everyone else) is treated as intended and stays that way.\n\nYour rules are backed up first. If anything goes wrong, all of them are put back.',
+        note: 'If you may later stop allowing your whole network, choose the "Safer" option now or skip the clean-up. Otherwise the separate rules for SMB, Plex and so on are removed, because the network rule already covers them.',
+        tip: 'Keep the first two boxes ticked. At home, also consider the "Safer" option if you see it.'
     },
     'adapter': {
         title: 'Network Adapter',

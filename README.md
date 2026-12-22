@@ -29,6 +29,8 @@ with one click, and manage your UFW firewall without touching the terminal.
 - **UFW firewall manager**: turn the firewall on/off, set default policies, add custom rules, and use
   one-click **Allow / Block** cards for LAN, SMB file sharing, SSH, Plex/Jellyfin, Docker, remote desktop,
   printer sharing, Steam Remote Play, web servers and KDE Connect.
+- **Rule order tools**: drag rules or use the arrows to reorder them, see which quick card added a rule, and let
+  **Fix Rules** repair block rules that are bypassed and remove rules that aren't needed.
 - **Live firewall log**: watch blocked and allowed connections as they happen, with search and filters.
 - **Built-in help**: click any **i** button for a plain-English explanation and the recommended setting.
 - **Live traffic graph** for the selected network adapter.
@@ -109,8 +111,8 @@ in all standard distro kernels.
 Support* extension (Ubuntu ships it enabled). Without it, a minimised DU Limiter is still running:
 launch it again from your app menu and the window comes back.
 
-**Firewall rules skipped on export.** Rules that use quoted UFW application profiles (e.g. `'Apache Full'`)
-can't be restored automatically and are listed when you export. Rule comments are not exported.
+**Firewall rules skipped on export.** Rules whose comment contains an apostrophe can't be restored automatically and
+are listed when you export.
 
 **AppImage won't start.** Install `libfuse2` (see the requirements above), or run it with `--appimage-extract-and-run`.
 
@@ -133,6 +135,7 @@ Firewall commands from the UI are checked against a strict allow-list before the
 src/
   main.js         Electron main process: window, tray, menu, IPC, pkexec calls, export/import
   deps.js         Startup dependency check + per-distro install commands
+  rules.js        Firewall rule parser, order checks and fixes
   fwlog.js        Live firewall log stream (journalctl / ufw.log through pkexec)
   preload.js      Safe bridge between the UI and the main process
   renderer.js     UI logic (process table, firewall tab, settings)

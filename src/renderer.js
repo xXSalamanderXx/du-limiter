@@ -1,5 +1,5 @@
 'use strict';
-/* global THEMES, applyTheme, INFO, FIREWALL_SERVICES, LAN_SUBNETS */  // provided by themes.js and guide.js
+/* global THEMES, applyTheme, INFO, FIREWALL_SERVICES, LAN_SUBNETS, parseRule, ruleKey, ruleCommand, analyseRules, planRuleFix, isBroadAllow, isV6Only */  // provided by themes.js, guide.js and rules.js
 
 const FONT_SIZES = { 'tiny': '12px', 'small': '14px', 'medium': '16px', 'large': '18px', 'massive': '22px' };
 const GRAPH_POINTS = 50;
@@ -14,7 +14,7 @@ let toastTimeout = null;
 let lastNetworkStats = { rx: 0, tx: 0, timestamp: 0 };
 let pendingUfwCommands = [];
 let ufwRulesCount = 0;
-let currentUfwRuleIds = [];
+let stagedOrder = null; // rules in the order dragged by the user, until applied or undone
 let ufwState = { loaded: false, active: false, incoming: null, outgoing: null, logging: null, rules: [] };
 let pendingQuick = {}; // cards changed while auto-save is off: { ssh: 'allow' }
 
@@ -188,8 +188,9 @@ async function queueOrExecuteUfw(commands, successMsg) {
     if (currentSettings.autoSave) {
         showToast('Modifying Firewall...', 'Authentication required.');
         const res = await window.api.runUfw(commands);
-        if (res.success) { showToast('Success', successMsg); await loadUfwRules(); return true; }
+        if (res.success) { showToast('Success', successMsg); await loadUfwRules(res.status); return true; }
         showToast('Firewall Error', res.stderr, true);
+        if (res.status) await loadUfwRules(res.status); // some of the commands may have worked
         return false;
     }
     pendingUfwCommands.push(...commands);
@@ -202,13 +203,7 @@ async function saveGlobal() {
     await saveSettings();
     if (pendingUfwCommands.length === 0) { showToast('Success', 'Configuration Saved!'); return; }
 
-    // Numbered deletes run first and highest number first, so earlier deletes do not
-    // renumber the rules that later deletes refer to.
-    const numbered = /^ufw --force delete (\d+)$/;
-    const deletes = [...new Set(pendingUfwCommands.filter(c => numbered.test(c)).map(c => parseInt(c.match(numbered)[1], 10)))].sort((a, b) => b - a);
-    const others = pendingUfwCommands.filter(c => !numbered.test(c));
-    const commands = [...deletes.map(id => `ufw --force delete ${id}`), ...others];
-
+    const commands = pendingUfwCommands;
     showToast('Applying Firewall...', 'Committing staged firewall rules.');
     const res = await window.api.runUfw(commands);
     if (res.success) {
@@ -216,7 +211,7 @@ async function saveGlobal() {
         pendingQuick = {};
         $('saveGlobalBtn').classList.remove('animate-pulse');
         showToast('Success', 'Firewall Configuration Saved!');
-        loadUfwRules();
+        loadUfwRules(res.status);
     } else {
         showToast('Firewall Error', res.stderr, true);
     }
@@ -258,18 +253,18 @@ function setUfwStatusUi(active) {
     $('ufwGlobalBox').style.borderColor = active ? 'var(--c-green)' : 'var(--c-amber)';
 }
 
-async function loadUfwRules() {
-    const res = await window.api.ufwStatus();
+/** Show the firewall state. `status` is the output that came back with a change, if there is one. */
+async function loadUfwRules(status) {
+    const res = typeof status === 'string' ? { success: true, stdout: status } : await window.api.ufwStatus();
     if (!res.success && !res.stdout.includes('Status: inactive')) {
         showToast('Error reading UFW state', res.stderr, true);
         return;
     }
 
     const stdout = res.stdout;
-    const tbody = $('ufwRulesList');
-    const [numbered = '', verbose = '', defaults = ''] = stdout.split('---SPLIT---');
+    const [verbose = '', defaults = '', added = ''] = stdout.split('---SPLIT---');
 
-    const isInactive = stdout.includes('Status: inactive');
+    const isInactive = verbose.includes('Status: inactive');
     setUfwStatusUi(!isInactive);
 
     // /etc/default/ufw also has the defaults while the firewall is off; `ufw status` does not.
@@ -280,64 +275,253 @@ async function loadUfwRules() {
     if (incoming) $('ufwDefaultIn').value = incoming;
     if (outgoing) $('ufwDefaultOut').value = outgoing;
     const logMatch = verbose.match(/Logging:\s+(off|on \((\w+)\))/);
-    ufwState = { loaded: true, active: !isInactive, incoming, outgoing, logging: logMatch ? logMatch[2] || 'off' : null, rules: [] };
+    ufwState = { loaded: true, active: !isInactive, incoming, outgoing, logging: logMatch ? logMatch[2] || 'off' : null, rules: added.split('\n').filter(l => l.startsWith('ufw ')).map(parseRule) };
+    stagedOrder = null;
     renderFirewallState();
     renderLogNotice();
 
-    if (isInactive) {
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-10 text-thememuted font-bold italic">Firewall is Inactive. Enable it to view rules.</td></tr>';
-        currentUfwRuleIds = [];
-        ufwRulesCount = 0;
-        renderQuickCards();
-        updateDashboardStats();
-        return;
-    }
-
-    // UFW pads its columns, but a long target leaves only one space before the action.
-    const RULE_RE = /\[\s*(\d+)\]\s+(.*?)\s+(ALLOW IN|DENY IN|REJECT IN|LIMIT IN|ALLOW OUT|DENY OUT|REJECT OUT|LIMIT OUT|ALLOW FWD|DENY FWD|REJECT FWD|LIMIT FWD|ALLOW|DENY|REJECT|LIMIT)\s+(.*)/;
-    const parsedRules = [];
-    const rows = [];
-    currentUfwRuleIds = [];
-    let parsingRules = false;
-
-    for (const line of numbered.split('\n')) {
-        if (line.includes('----')) { parsingRules = true; continue; }
-        if (!parsingRules) continue;
-        const match = line.match(RULE_RE);
-        if (!match) continue;
-
-        const [, id, to, action, from] = match.map(s => s.trim());
-        currentUfwRuleIds.push(parseInt(id, 10));
-        parsedRules.push({ to, action, from });
-
-        let actionColor = 'text-gray-500';
-        if (action.includes('ALLOW')) actionColor = 'text-[var(--c-green)]';
-        if (action.includes('DENY')) actionColor = 'text-[var(--c-red)]';
-        if (action.includes('REJECT')) actionColor = 'text-[var(--c-amber)]';
-
-        rows.push(`<tr class="border-b border-themeborder hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
-                <td class="px-6 py-4 font-mono font-bold text-thememuted">[${id}]</td>
-                <td class="px-6 py-4 font-bold text-themetext">${escapeHtml(to)}</td>
-                <td class="px-6 py-4 font-extrabold ${actionColor}">${escapeHtml(action)}</td>
-                <td class="px-6 py-4 font-medium text-thememuted">${escapeHtml(from)}</td>
-                <td class="px-6 py-4 text-right">
-                    <button data-delete-rule="${id}" class="bg-themebg hover:bg-[var(--c-red)] text-[var(--c-red)] hover:text-[var(--c-red-text)] border border-[color-mix(in_srgb,var(--c-red)_50%,transparent)] hover:border-transparent font-bold py-1.5 px-3 rounded-lg transition text-xs">Delete</button>
-                </td>
-            </tr>`);
-    }
-
-    tbody.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="5" class="text-center py-10 text-thememuted font-bold italic">No rules configured.</td></tr>';
-
-    ufwState.rules = parsedRules;
+    ufwRulesCount = isInactive ? 0 : ufwState.rules.length;
+    renderRules();
     renderQuickCards();
-
-    ufwRulesCount = currentUfwRuleIds.length;
     updateDashboardStats();
 }
 
-function deleteUfwRule(id) {
-    showConfirm('Delete Rule?', `Are you sure you want to delete firewall rule [${id}]?`, 'bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)]', 'Yes, Delete', () => {
-        queueOrExecuteUfw([`ufw --force delete ${id}`], `Rule [${id}] deleted.`);
+// ------------- RULES LIST -------------
+const TAG = 'du-limiter:';
+const shownRules = () => stagedOrder || ufwState.rules;
+
+/** Which quick card made a rule: { svc, sure }. Rules made before v1.4 have no label, so an exact
+ *  match with what a card creates counts as "probably". */
+let cardRuleKeys = null;
+function ruleOrigin(rule) {
+    if (rule.comment.startsWith(TAG)) {
+        const svc = FIREWALL_SERVICES.find(s => s.id === rule.comment.slice(TAG.length));
+        if (svc) return { svc, sure: true };
+    }
+    if (!cardRuleKeys) {
+        cardRuleKeys = new Map();
+        for (const svc of FIREWALL_SERVICES) for (const action of ['allow', 'deny']) {
+            quickRuleCommands(svc, action).filter(c => !c.startsWith('ufw delete')).forEach(c => cardRuleKeys.set(ruleKey(parseRule(c)), svc));
+        }
+    }
+    const svc = cardRuleKeys.get(ruleKey(rule));
+    return svc ? { svc, sure: false } : null;
+}
+
+const portText = (ports) => ports.map(([lo, hi]) => (lo === hi ? lo : `${lo}:${hi}`)).join(',');
+
+function ruleParts(r) {
+    if (r.opaque) return { to: r.line.replace(/^ufw /, ''), from: '', action: '' };
+    const side = (addr, ports, app, iface) => [
+        addr ? addr.text : '',
+        app || (ports ? `${portText(ports)}${r.proto ? `/${r.proto}` : ''}` : ''),
+        !addr && !ports && !app ? 'Anywhere' : '',
+        iface ? `on ${iface}` : ''
+    ].filter(Boolean).join(' ');
+    const protoOnly = r.proto && !r.ports && !r.sport ? ` (${r.proto.toUpperCase()} only)` : '';
+    return {
+        to: side(r.to, r.ports, r.app, r.chain === 'in' ? r.ifaceIn : r.ifaceOut) + protoOnly,
+        from: side(r.from, r.sport, r.sapp, r.chain === 'fwd' ? r.ifaceIn : null),
+        action: `${r.action.toUpperCase()} ${r.chain.toUpperCase()}`
+    };
+}
+
+/** One rule in words, for the fix preview and confirmations. */
+function describeRule(r) {
+    const p = ruleParts(r);
+    return r.opaque ? p.to : `${p.action} · to ${p.to} · from ${p.from}`;
+}
+
+const positionList = (rules) => rules.map(r => shownRules().indexOf(r) + 1).sort((a, b) => a - b).join(', ');
+
+const ruleNumbers = (rules) => `rule${rules.length === 1 ? '' : 's'} ${positionList(rules)}`;
+
+function ruleWarning(a) {
+    if (a.bypassedBy.length) return ['--c-red', `⚠ Not fully working: ${ruleNumbers(a.bypassedBy)} above let${a.bypassedBy.length === 1 ? 's' : ''} connections through first`];
+    if (a.dead) return ['--c-amber', `Has no effect: rule ${positionList([a.dead])} above already blocks this`];
+    if (a.redundant) return ['--text-muted', a.redundant.by ? `Not needed: ${a.redundant.text} rule ${positionList([a.redundant.by])}` : `Not needed: ${a.redundant.text}`];
+    return null;
+}
+
+function renderRules() {
+    const tbody = $('ufwRulesList');
+    const message = (text) => { tbody.innerHTML = `<tr><td colspan="7" class="text-center py-10 text-thememuted font-bold italic">${text}</td></tr>`; };
+    const rules = shownRules();
+    const usable = ufwState.active && rules.length > 0;
+    $('orderBar').classList.toggle('hidden', !stagedOrder);
+    $('orderBar').classList.toggle('flex', !!stagedOrder);
+    $('fixBanner').classList.add('hidden'); $('fixBanner').classList.remove('flex');
+    if (!ufwState.active) return message('Firewall is Inactive. Enable it to view rules.');
+    if (!usable) return message('No rules configured.');
+
+    const analysis = analyseRules(rules);
+    const bypassed = analysis.filter(a => a.bypassedBy.length).length;
+    if (bypassed && !stagedOrder) {
+        $('fixBannerText').textContent = `${bypassed} block rule${bypassed === 1 ? ' is' : 's are'} not fully working, because an "allow" rule above ${bypassed === 1 ? 'it' : 'them'} matches first.`;
+        $('fixBanner').classList.remove('hidden'); $('fixBanner').classList.add('flex');
+    }
+    const colors = { allow: '--c-green', deny: '--c-red', reject: '--c-amber', limit: '--c-amber' };
+    const arrow = (i, dir, enabled) => `<button data-move="${dir}" data-index="${i}" ${enabled ? '' : 'disabled'} class="order-btn" aria-label="Move rule ${i + 1} ${dir}" title="Move ${dir}">${SVG('w-4 h-4', dir === 'up' ? 'M5 15l7-7 7 7' : 'M19 9l-7 7-7-7')}</button>`;
+    tbody.innerHTML = rules.map((r, i) => {
+        const p = ruleParts(r);
+        const origin = ruleOrigin(r);
+        const warning = ruleWarning(analysis[i]);
+        const label = origin
+            ? `<span class="rule-badge ${origin.sure ? 'sure' : 'likely'}" title="${origin.sure ? 'Added by' : 'Same as the rule made by'} the ${escapeHtml(origin.svc.name)} quick card${origin.sure ? '' : '. It has no label, so it was added before version 1.4 or by hand'}">${escapeHtml(origin.svc.name)}</span>`
+            : `<span class="rule-badge custom" title="Added by you or by another program">Custom</span>`;
+        const comment = r.comment && !r.comment.startsWith(TAG) ? `<span class="block text-xs font-medium text-thememuted mt-1 truncate max-w-[14rem]" title="${escapeHtml(r.comment)}">${escapeHtml(r.comment)}</span>` : '';
+        const family = r.families.length === 1 && !r.from && !r.to ? '' : r.families.length === 1 && r.families[0] === 6 ? ' <span class="text-xs text-thememuted">IPv6</span>' : '';
+        return `<tr data-rule="${i}" class="border-b border-themeborder hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+                <td class="pl-4 pr-2 py-3 whitespace-nowrap"><div class="flex items-center">
+                    <span class="drag-handle" draggable="true" title="Drag to change the order"><svg class="w-4 h-4" viewBox="0 0 16 16" fill="currentColor"><circle cx="5" cy="3" r="1.4"/><circle cx="11" cy="3" r="1.4"/><circle cx="5" cy="8" r="1.4"/><circle cx="11" cy="8" r="1.4"/><circle cx="5" cy="13" r="1.4"/><circle cx="11" cy="13" r="1.4"/></svg></span>
+                    ${arrow(i, 'up', canMove(i, i - 1))}${arrow(i, 'down', canMove(i, i + 1))}
+                </div></td>
+                <td class="px-3 py-3 font-mono font-bold text-thememuted">${i + 1}</td>
+                <td class="px-4 py-3 font-bold text-themetext">${escapeHtml(p.to)}${family}${warning ? `<span class="block text-xs font-semibold mt-1 whitespace-normal" style="color: var(${warning[0]})">${escapeHtml(warning[1])}</span>` : ''}</td>
+                <td class="px-4 py-3 font-extrabold" style="color: var(${colors[r.action] || '--text-muted'})">${escapeHtml(p.action)}</td>
+                <td class="px-4 py-3 font-medium text-thememuted">${escapeHtml(p.from)}</td>
+                <td class="px-4 py-3">${label}${comment}</td>
+                <td class="px-4 py-3 text-right">
+                    <button data-delete-rule="${i}" class="bg-themebg hover:bg-[var(--c-red)] text-[var(--c-red)] hover:text-[var(--c-red-text)] border border-[color-mix(in_srgb,var(--c-red)_50%,transparent)] hover:border-transparent font-bold py-1.5 px-3 rounded-lg transition text-xs">Delete</button>
+                </td>
+            </tr>`;
+    }).join('');
+}
+
+/** UFW always lists IPv6-only rules after the others, so rules can only move within their own group. */
+function canMove(from, to) {
+    const rules = shownRules();
+    return from !== to && !!rules[from] && !!rules[to] && isV6Only(rules[from]) === isV6Only(rules[to]);
+}
+
+function moveRule(from, to) {
+    if (!canMove(from, to)) return;
+    const rules = [...shownRules()];
+    rules.splice(to, 0, ...rules.splice(from, 1));
+    stagedOrder = rules.every((r, i) => r === ufwState.rules[i]) ? null : rules;
+    renderRules();
+    const row = $('ufwRulesList').querySelector(`[data-rule="${to}"]`);
+    row.classList.add('just-moved');
+    row.scrollIntoView({ block: 'nearest' });
+}
+
+/** Send a new list (reordered and/or shorter) to UFW. All or nothing, see main.js. */
+async function applyRuleList(rules, successMsg) {
+    if (pendingUfwCommands.length) { showToast('Unsaved Firewall Changes', "Press 'Save Config' on the Process Limits tab first.", true); return false; }
+    if (ufwState.rules.some(r => r.locked)) { showToast('Cannot Reorder', 'A rule has a comment with an apostrophe, which UFW cannot give back exactly. Delete that rule and add it again.', true); return false; }
+    return withLoading('Updating Rules...', async () => {
+        const res = await window.api.reorderUfw(ufwState.rules.map(r => r.line), rules.map(r => r.line));
+        if (!res.success) { showToast('Rules Not Changed', res.stderr, true); return false; }
+        await loadUfwRules(res.status);
+        showToast('Success', successMsg);
+        return true;
+    });
+}
+
+function setupRulesList() {
+    const list = $('ufwRulesList');
+    list.addEventListener('click', (e) => {
+        const del = e.target.closest('[data-delete-rule]');
+        if (del) { deleteUfwRule(shownRules()[del.dataset.deleteRule]); return; }
+        const move = e.target.closest('[data-move]');
+        if (!move) return;
+        const from = Number(move.dataset.index);
+        const to = from + (move.dataset.move === 'up' ? -1 : 1);
+        moveRule(from, to);
+        // Keep the keyboard focus on the same arrow of the same rule.
+        const next = list.querySelector(`[data-move="${move.dataset.move}"][data-index="${to}"]`);
+        if (next && !next.disabled) next.focus();
+    });
+
+    let dragFrom = null;
+    let dropAt = null; // index the rule would get
+    const clear = () => list.querySelectorAll('.drop-above, .drop-below, .dragging').forEach(r => r.classList.remove('drop-above', 'drop-below', 'dragging'));
+    list.addEventListener('dragstart', (e) => {
+        const row = e.target.closest && e.target.closest('.drag-handle') ? e.target.closest('tr') : null;
+        if (!row) { e.preventDefault(); return; }
+        dragFrom = Number(row.dataset.rule);
+        dropAt = null;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(dragFrom));
+        e.dataTransfer.setDragImage(row, 20, 20);
+        setTimeout(() => row.classList.add('dragging'), 0);
+    });
+    list.addEventListener('dragover', (e) => {
+        const row = e.target.closest('tr[data-rule]');
+        if (dragFrom === null || !row) return;
+        const over = Number(row.dataset.rule);
+        const box = row.getBoundingClientRect();
+        const below = e.clientY > box.top + box.height / 2;
+        const to = over + (below ? 1 : 0) - (dragFrom < over + (below ? 1 : 0) ? 1 : 0);
+        list.querySelectorAll('.drop-above, .drop-below').forEach(r => r.classList.remove('drop-above', 'drop-below'));
+        dropAt = canMove(dragFrom, to) ? to : null;
+        if (dropAt === null) return;
+        e.preventDefault();
+        row.classList.add(below ? 'drop-below' : 'drop-above');
+    });
+    list.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (dragFrom !== null && dropAt !== null) moveRule(dragFrom, dropAt);
+    });
+    list.addEventListener('dragend', () => { dragFrom = null; dropAt = null; clear(); });
+
+    $('orderUndoBtn').addEventListener('click', () => { stagedOrder = null; renderRules(); });
+    $('orderApplyBtn').addEventListener('click', () => applyRuleList(stagedOrder, 'New rule order is active.'));
+}
+
+function deleteUfwRule(rule) {
+    showConfirm('Delete Rule?', `Are you sure you want to delete this firewall rule?\n\n${describeRule(rule)}`, 'bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)]', 'Yes, Delete', () => {
+        queueOrExecuteUfw([ruleCommand(rule, 'delete')], 'Rule deleted.');
+    });
+}
+
+// ------------- FIX RULE ORDER -------------
+let fixPlan = null;
+
+function renderFixPlan() {
+    const rules = shownRules();
+    const on = (id) => $(id).checked;
+    fixPlan = planRuleFix(rules, { order: on('fixOrder'), cleanup: on('fixCleanup'), exceptions: on('fixExceptions'), tighten: on('fixTighten') });
+    const item = (color, title, rule, why) => `<li class="py-2 border-b border-themeborder last:border-0"><b class="font-extrabold" style="color: var(${color})">${title}</b> <span class="font-bold text-themetext">${escapeHtml(describeRule(rule))}</span><span class="block text-xs font-semibold text-thememuted mt-0.5">${escapeHtml(why)}</span></li>`;
+    const changes = [
+        ...fixPlan.moved.map(m => item('--c-blue', '↑ Move up', m.rule, `Above ${ruleNumbers(m.above)}, which matched first`)),
+        ...fixPlan.removed.map(x => item('--c-red', '✕ Remove', x.rule, `Rule ${positionList([x.rule])}: ${x.text}${x.by ? ` "${describeRule(x.by)}"` : ''}`))
+    ];
+    const changed = fixPlan.rules.length !== rules.length || fixPlan.rules.some((r, i) => r !== rules[i]) || !!stagedOrder;
+    $('fixChanges').innerHTML = changes.length ? changes.join('') : '<li class="py-3 text-center font-bold text-thememuted">Nothing to change with these choices.</li>';
+    $('fixResult').innerHTML = fixPlan.rules.map(r => `<li class="py-1">${escapeHtml(describeRule(r))}</li>`).join('');
+    $('fixCount').textContent = `${rules.length} → ${fixPlan.rules.length} rules`;
+    $('fixApplyBtn').disabled = !changed;
+}
+
+function closeFix() { closeInfo(); $('fixModal').classList.replace('flex', 'hidden'); }
+
+function openFix() {
+    if (!ufwState.active) { showToast('Firewall Is Off', "Turn it on, or press 'Authenticate & Refresh' first.", true); return; }
+    closeInfo();
+    const rules = shownRules();
+    const all = planRuleFix(rules, { exceptions: true });
+    const base = planRuleFix(rules);
+    const dead = all.moved.length > base.moved.length;
+    const broad = rules.filter(isBroadAllow);
+    $('fixOrder').checked = true; $('fixCleanup').checked = true; $('fixExceptions').checked = false; $('fixTighten').checked = false;
+    $('fixExceptionsRow').classList.toggle('hidden', !dead);
+    $('fixTightenRow').classList.toggle('hidden', !broad.length);
+    $('fixTightenRules').textContent = `This removes ${ruleNumbers(broad)}`;
+    renderFixPlan();
+    $('fixModal').classList.replace('hidden', 'flex');
+}
+
+function setupFixRules() {
+    $('fixRulesBtn').addEventListener('click', openFix);
+    $('fixBannerBtn').addEventListener('click', openFix);
+    ['fixOrder', 'fixCleanup', 'fixExceptions', 'fixTighten'].forEach(id => $(id).addEventListener('change', renderFixPlan));
+    $('fixCancelBtn').addEventListener('click', closeFix);
+    $('fixModal').addEventListener('click', (e) => { if (e.target === $('fixModal')) closeFix(); });
+    $('fixApplyBtn').addEventListener('click', async () => {
+        const plan = fixPlan;
+        closeFix();
+        await applyRuleList(plan.rules, `Rules fixed: ${plan.moved.length} moved, ${plan.removed.length} removed.`);
     });
 }
 
@@ -372,55 +556,44 @@ function buildQuickCards() {
     renderQuickCards();
 }
 
-const parsePorts = (text) => text.split(',').map(p => { const [lo, hi = lo] = p.split(':').map(Number); return [lo, hi]; });
-
-/** Split the "To" column, e.g. "192.168.1.5 80,443/tcp on eth0 (v6)" or "OpenSSH". */
-function parseTarget(to) {
-    let text = to.replace(/\s*\(v6\)/, '').trim();
-    const iface = (text.match(/ on (\S+)$/) || [])[1] || null;
-    text = text.replace(/ on \S+$/, '');
-    const m = text.match(/^(?:(\S+) )?(\d+(?::\d+)?(?:,\d+(?::\d+)?)*)(?:\/(tcp|udp))?$/);
-    return { text, iface, limited: !!iface || !!(m && m[1] && m[1] !== 'Anywhere'), ports: m ? parsePorts(m[2]) : null, proto: m ? m[3] || null : null };
-}
-
 /** What the current rules say about a card: state is 'allow', 'deny', 'mixed' or 'none'. */
 function serviceState(svc) {
-    const inbound = ufwState.rules.filter(r => !/ (OUT|FWD)$/.test(r.action)).map(r => ({
-        kind: /^(ALLOW|LIMIT)/.test(r.action) ? 'allow' : 'deny',
-        target: parseTarget(r.to),
-        from: r.from.replace(/\s+#.*$/, '').replace(/\s*\((v6|log|log-all)\)/g, '').trim()
-    }));
+    const inbound = ufwState.rules.filter(r => !r.opaque && r.chain === 'in');
+    const kind = (r) => (r.action === 'allow' || r.action === 'limit' ? 'allow' : 'deny');
+    const isLan = (r) => !!r.from && LAN_SUBNETS.includes(r.from.text);
+    const everything = (r) => !r.ports && !r.app && !r.proto && !r.sport;
     const used = new Set();
     let groups; // the matching rules for every subnet / port the card covers
     if (svc.id === 'lan') {
-        groups = LAN_SUBNETS.map(sub => inbound.filter(r => !r.target.limited
-            && ((r.target.text === 'Anywhere' && r.from === sub) || (r.target.text === sub && r.from === 'Anywhere'))));
+        groups = LAN_SUBNETS.map(sub => inbound.filter(r => everything(r) && !r.ifaceIn && !r.to && r.from && r.from.text === sub));
     } else if (svc.iface) {
-        groups = [inbound.filter(r => r.target.iface === svc.iface && r.target.text === 'Anywhere' && r.from === 'Anywhere')];
+        groups = [inbound.filter(r => everything(r) && r.ifaceIn === svc.iface && !r.from && !r.to)];
     } else {
         groups = (svc.checks || svc.specs).flatMap(([ports, proto]) => parsePorts(ports).map(([lo, hi]) => inbound.filter(r => {
-            const t = r.target;
-            if ((svc.aliases || []).includes(t.text)) return true;
-            return t.ports && (!t.proto || t.proto === proto) && t.ports.some(([a, b]) => a <= lo && b >= hi);
+            if (r.app && (svc.aliases || []).includes(r.app)) return true;
+            return r.ports && (!r.proto || r.proto === proto) && r.ports.some(([a, b]) => a <= lo && b >= hi);
         })));
     }
-    const kinds = new Set(groups.map(g => { g.forEach(r => used.add(r)); const k = new Set(g.map(r => r.kind)); return k.size === 1 ? [...k][0] : k.size ? 'mixed' : 'none'; }));
+    const kinds = new Set(groups.map(g => { g.forEach(r => used.add(r)); const k = new Set(g.map(kind)); return k.size === 1 ? [...k][0] : k.size ? 'mixed' : 'none'; }));
     const state = kinds.size === 1 ? [...kinds][0] : 'mixed';
     const sources = [...used];
-    const scope = sources.some(r => r.from === 'Anywhere' && !r.target.limited) ? 'any'
-        : sources.every(r => LAN_SUBNETS.includes(r.from) && !r.target.limited) ? 'lan' : 'some';
-    return { state, scope };
+    const limited = (r) => !!r.ifaceIn || !!r.to;
+    const scope = sources.some(r => !r.from && !limited(r)) ? 'any' : sources.every(r => isLan(r) && !limited(r)) ? 'lan' : 'some';
+    const analysis = analyseRules(ufwState.rules);
+    const bypassed = state === 'deny' && sources.some(r => analysis[ufwState.rules.indexOf(r)].bypassedBy.length);
+    return { state, scope, bypassed };
 }
 
 function renderQuickCards() {
     const lanAllowed = ufwState.active && serviceState(FIREWALL_SERVICES.find(s => s.id === 'lan')).state === 'allow';
     for (const svc of FIREWALL_SERVICES) {
         const card = document.querySelector(`[data-service="${svc.id}"]`);
-        const { state, scope } = ufwState.active ? serviceState(svc) : { state: 'none' };
+        const { state, scope, bypassed } = ufwState.active ? serviceState(svc) : { state: 'none' };
         let status;
         if (pendingQuick[svc.id]) status = `Waiting: ${pendingQuick[svc.id] === 'allow' ? 'Allow' : 'Block'} (click Save Config)`;
         else if (!ufwState.loaded) status = 'Not loaded yet';
         else if (!ufwState.active) status = 'Firewall is off';
+        else if (bypassed) status = '⚠ Bypassed, use Fix Rules';
         else if (state === 'mixed') status = 'Partly set, see rules below';
         else if (state === 'none' && svc.id !== 'lan' && lanAllowed) status = 'Not set, LAN rule allows it';
         else if (state === 'none') status = `Not set, default: ${ufwState.incoming ? ufwState.incoming[0].toUpperCase() + ufwState.incoming.slice(1) : 'unknown'}`;
@@ -429,7 +602,8 @@ function renderQuickCards() {
         else status = `${state === 'allow' ? 'Open to' : 'Blocked for'} ${{ any: 'everyone', lan: 'local network', some: 'some addresses' }[scope]}`;
         const statusEl = card.querySelector('[data-status]');
         statusEl.textContent = status;
-        statusEl.title = status;
+        statusEl.title = bypassed ? 'An allow rule above the block rule matches first, so some devices can still connect.' : status;
+        statusEl.style.color = bypassed ? 'var(--c-red)' : '';
 
         const chosen = state === 'allow' || state === 'deny';
         for (const btn of card.querySelectorAll('.choice')) {
@@ -447,19 +621,22 @@ function renderQuickCards() {
 }
 
 function quickRuleCommands(svc, action) {
+    const label = ` comment ${TAG}${svc.id}`; // shown as "Added by" in the rules list
     const cmds = [];
     const remove = (rule) => cmds.push(`ufw delete ${rule} || true`);
     if (svc.id === 'lan') {
         for (const sub of LAN_SUBNETS) {
             for (const old of action === 'allow' ? ['deny', 'reject'] : ['allow']) { remove(`${old} from ${sub}`); remove(`${old} to ${sub}`); }
-            cmds.push(`ufw ${action} from ${sub}`, `ufw ${action} to ${sub}`);
+            // Versions before 1.4 also added "to <subnet>", which matches connections from anywhere, not only the LAN.
+            remove(`${action} to ${sub}`);
+            cmds.push(`ufw ${action} from ${sub}${label}`);
         }
         return cmds;
     }
     const opposite = action === 'allow' ? ['deny', 'reject'] : ['allow', 'limit'];
     if (svc.iface) {
         for (const old of opposite) remove(`${old} in on ${svc.iface}`);
-        return [...cmds, `ufw ${action} in on ${svc.iface}`];
+        return [...cmds, `ufw ${action} in on ${svc.iface}${label}`];
     }
     for (const alias of svc.aliases || []) remove(`${opposite[0]} ${alias}`);
     for (const [ports, proto] of svc.specs) {
@@ -467,8 +644,8 @@ function quickRuleCommands(svc, action) {
         if (/^\d+$/.test(ports)) remove(`${opposite[0]} ${ports}`); // rule without a protocol
         const lanRule = (verb, sub) => `${verb} from ${sub} to any port ${ports} proto ${proto}`;
         if (svc.scope === 'lan') LAN_SUBNETS.forEach(sub => remove(lanRule(opposite[0], sub)));
-        if (action === 'allow' && svc.scope === 'lan') LAN_SUBNETS.forEach(sub => cmds.push(`ufw ${lanRule('allow', sub)}`));
-        else cmds.push(`ufw ${action} ${ports}/${proto}`);
+        if (action === 'allow' && svc.scope === 'lan') LAN_SUBNETS.forEach(sub => cmds.push(`ufw ${lanRule('allow', sub)}${label}`));
+        else cmds.push(`ufw ${action} ${ports}/${proto}${label}`);
     }
     return cmds;
 }
@@ -490,10 +667,8 @@ function setupFirewallModule() {
     $('ufwDefaultOut').addEventListener('change', updateDefaultsHint);
     $('ufwRefreshRulesBtn').addEventListener('click', () => withLoading('Authenticating & Fetching Firewall State...', loadUfwRules));
 
-    $('ufwRulesList').addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-delete-rule]');
-        if (btn) deleteUfwRule(btn.dataset.deleteRule);
-    });
+    setupRulesList();
+    setupFixRules();
     buildQuickCards();
     $('quickRules').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-quick-type]');
@@ -524,10 +699,9 @@ function setupFirewallModule() {
     });
 
     $('ufwDeleteAllBtn').addEventListener('click', () => {
-        if (currentUfwRuleIds.length === 0) return showToast('Info', 'No rules to delete.');
+        if (!ufwState.active || ufwState.rules.length === 0) return showToast('Info', 'No rules to delete.');
         showConfirm('Delete All Rules?', 'This will delete all custom firewall rules while keeping the firewall active.', 'bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)]', 'Delete All', () => {
-            const cmds = [...currentUfwRuleIds].sort((a, b) => b - a).map(id => `ufw --force delete ${id}`);
-            queueOrExecuteUfw(cmds, 'All rules securely deleted.');
+            queueOrExecuteUfw(ufwState.rules.map(r => ruleCommand(r, 'delete')), 'All rules securely deleted.');
         });
     });
 
@@ -577,7 +751,8 @@ function setupFullWindow() {
     window.addEventListener('keydown', (e) => {
         const modalOpen = ['settingsModal', 'supportModal', 'depsModal'].some(id => !$(id).classList.contains('hidden'));
         if (e.key !== 'Escape' || infoAnchor || confirmState || modalOpen || e.target.tagName === 'SELECT') return;
-        if (!$('fwLogView').classList.contains('hidden')) closeFirewallLog();
+        if (!$('fixModal').classList.contains('hidden')) closeFix();
+        else if (!$('fwLogView').classList.contains('hidden')) closeFirewallLog();
         else setFullWindow(false);
     }, true);
 }

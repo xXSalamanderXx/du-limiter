@@ -8,6 +8,7 @@ const { execFile } = require('child_process');
 const { version: APP_VERSION } = require('../package.json');
 const deps = require('./deps');
 const fwlog = require('./fwlog');
+const { splitCommand, joinCommand, reorderCommands } = require('./rules');
 
 const LINKS = {
     repo: 'https://github.com/xXSalamanderXx/du-limiter',
@@ -457,27 +458,66 @@ ipcMain.handle('apply-limits', async (_e, jobs) => {
     }
 });
 
-// UFW commands are built by the UI; only plain `ufw ...` invocations made of safe tokens are
-// accepted, so user-typed values (IP, port) can never inject extra shell commands as root.
-const UFW_TOKEN_RE = /^[A-Za-z0-9_.,:/-]+$/;
-function validateUfwCommand(cmd) {
-    // Plain spaces only: a newline or tab would start a new command in the root script.
-    if (typeof cmd !== 'string' || /[^\x20-\x7e]/.test(cmd)) return false;
-    let tokens = cmd.trim().split(/ +/);
-    if (tokens.length >= 2 && tokens[tokens.length - 2] === '||' && tokens[tokens.length - 1] === 'true') tokens = tokens.slice(0, -2);
-    return tokens[0] === 'ufw' && tokens.length >= 2 && tokens.every(t => UFW_TOKEN_RE.test(t));
+// UFW commands are built by the UI. splitCommand() only accepts plain words and 'quoted text', and every
+// word is quoted again before it reaches the root shell, so typed values can never become shell commands.
+function safeUfwCommand(cmd) {
+    if (typeof cmd !== 'string') return null;
+    const optional = / \|\| true$/.test(cmd);
+    const words = splitCommand(cmd.replace(/ \|\| true$/, ''));
+    if (!words || words[0] !== 'ufw' || words.length < 2) return null;
+    return joinCommand(words) + (optional ? ' || true' : '');
+}
+const validateUfwCommand = (cmd) => safeUfwCommand(cmd) !== null;
+
+const STATUS_MARK = '---STATUS---';
+const UFW_STATUS = `ufw status verbose || exit 1
+echo '---SPLIT---'; grep -E '^DEFAULT_(INPUT|OUTPUT)_POLICY=' /etc/default/ufw || true
+echo '---SPLIT---'; ufw show added
+`;
+
+/** The new firewall state comes back with the result, so a change needs only one password prompt. */
+function withStatus(res) {
+    const [stdout, status] = res.stdout.split(`${STATUS_MARK}\n`);
+    return { ...res, stdout, status: status && status.includes('---SPLIT---') ? status : null };
 }
 
 ipcMain.handle('run-ufw', async (_e, commands) => {
     if (!Array.isArray(commands) || commands.length === 0) return { success: false, stdout: '', stderr: 'No firewall commands given.' };
     const bad = commands.find(c => !validateUfwCommand(c));
     if (bad !== undefined) return { success: false, stdout: '', stderr: `Rejected unsafe firewall command: ${bad}` };
-    return runUfwCommands(commands);
+    return withStatus(await runUfwCommands(commands, `echo '${STATUS_MARK}'\n( ${UFW_STATUS})`));
 });
 
-ipcMain.handle('ufw-status', () => runAsRoot(`export PATH=${SAFE_PATH}\nufw status numbered && echo '---SPLIT---' && ufw status verbose || exit 1
-echo '---SPLIT---'; grep -E '^DEFAULT_(INPUT|OUTPUT)_POLICY=' /etc/default/ufw || true
-`));
+ipcMain.handle('ufw-status', () => runAsRoot(`export PATH=${SAFE_PATH}\n${UFW_STATUS}`));
+
+// Reorder and/or remove rules, all or nothing: the rule files are backed up and put back if any
+// command fails or the result is not exactly the requested list.
+const REORDER_HEAD = `export PATH=${SAFE_PATH}
+show() { ufw show added | grep '^ufw '; }
+[ "$(show)" = "$1" ] || { echo 'The firewall rules were changed by something else. Refresh and try again.' >&2; exit 4; }
+files='/etc/ufw/user.rules /etc/ufw/user6.rules'
+backup=$(mktemp -d) && cp -p $files "$backup/" || { echo 'Could not back up the rules, nothing was changed.' >&2; exit 5; }
+undo() {
+    if cp -p "$backup/user.rules" "$backup/user6.rules" /etc/ufw/ && ufw reload >/dev/null; then
+        rm -rf "$backup"; echo 'The change failed, so your previous rules were restored.' >&2
+    else echo "The change failed and the rules could not be restored. Backup: $backup" >&2; fi
+    exit 1
+}
+trap undo HUP INT TERM
+`;
+
+ipcMain.handle('reorder-ufw', async (_e, before, after) => {
+    const valid = (list) => Array.isArray(list) && list.every(l => /^ufw (route )?(allow|deny|reject|limit) /.test(l) && validateUfwCommand(l)) && new Set(list).size === list.length;
+    if (!valid(before) || !valid(after) || !after.every(l => before.includes(l))) return { success: false, stdout: '', stderr: 'These rules cannot be reordered automatically.' };
+    const commands = reorderCommands(before, after).map(safeUfwCommand);
+    const script = `${REORDER_HEAD}${commands.map(c => `${c} >/dev/null || undo`).join('\n')}
+[ "$(show)" = "$2" ] || undo
+trap - HUP INT TERM
+rm -rf "$backup"
+echo '${STATUS_MARK}'
+${UFW_STATUS}`;
+    return withStatus(await runAsRoot(script, [before.join('\n'), after.join('\n')]));
+});
 
 ipcMain.handle('start-fw-log', async (e) => {
     const send = (channel, data) => { if (!e.sender.isDestroyed()) e.sender.send(channel, data); };
@@ -486,9 +526,9 @@ ipcMain.handle('start-fw-log', async (e) => {
 });
 ipcMain.handle('stop-fw-log', () => fwlog.stop());
 
-async function runUfwCommands(commands) {
-    const script = `export PATH=${SAFE_PATH}\nstatus=0\n${commands.map(c => (c.endsWith('|| true') ? c : `${c} || status=1`)).join('\n')}\nexit $status\n`;
-    return runAsRoot(script);
+async function runUfwCommands(commands, after = '') {
+    const lines = commands.map(safeUfwCommand).map(c => (c.endsWith('|| true') ? c : `${c} || status=1`));
+    return runAsRoot(`export PATH=${SAFE_PATH}\nstatus=0\n${lines.join('\n')}\n${after}\nexit $status\n`);
 }
 
 // ---------- Dependencies ----------
@@ -509,16 +549,15 @@ const POLICIES = new Set(['allow', 'deny', 'reject']);
 
 const ufwInstalled = () => deps.findBinary('ufw');
 
-/** Rules as `ufw ...` commands, from `ufw show added`. Comments are dropped (quotes are not
- *  allowed in commands that run as root); anything else that is not safe is reported as skipped. */
+/** Rules as `ufw ...` commands, from `ufw show added`, including comments (they hold the labels of rules
+ *  added by the quick cards). Anything that is not safe to run again is reported as skipped. */
 function parseAddedRules(text) {
     const rules = [];
     const skipped = [];
     for (const raw of text.split('\n')) {
         const line = raw.trim();
         if (!line.startsWith('ufw ')) continue;
-        const cmd = line.replace(/\s+comment\s+'(?:[^'\\]|\\.)*'\s*$/, '');
-        if (validateUfwCommand(cmd) && !/\|\|/.test(cmd)) rules.push(cmd); else skipped.push(line);
+        if (validateUfwCommand(line)) rules.push(line); else skipped.push(line);
     }
     return { rules, skipped };
 }
