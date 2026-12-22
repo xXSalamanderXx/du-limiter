@@ -42,7 +42,8 @@ with one click, and manage your UFW firewall without touching the terminal.
 - **Backup & restore**: export/import everything (app settings, themes, process limits **and** UFW
   firewall rules, default policies and on/off state) from **Settings → Backup & Restore** or the **File** menu.
 - **Firewall-only backup**: export just your firewall (rules, order, labels, defaults, on/off) and restore it later.
-- **Update check and What's New**: see release notes inside the app after an update or before downloading one.
+- **Firewall shield**: see at a glance whether you are exposed, protected or in full lockdown.
+- **Update check and Changelog**: read what changed in the last 10 versions inside the app, or see the notes of a new version before downloading it.
 - 18 colour themes, each with distinct colours for every stat and graph line; adjustable font size.
 - Works fully offline: no CDN, no telemetry.
 

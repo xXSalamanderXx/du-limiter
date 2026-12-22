@@ -125,6 +125,22 @@ tr.just-moved > td { animation: just-moved 1.2s ease-out; }
 .diff-row.added { border-left-color: var(--c-green); background-color: color-mix(in srgb, var(--c-green) 12%, transparent); }
 .diff-row.moved { border-left-color: var(--c-blue); background-color: color-mix(in srgb, var(--c-blue) 14%, transparent); }
 
+/* Shared icons and the firewall state shield */
+.icon { display: inline-block; flex-shrink: 0; }
+.fw-shield { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; width: 6.5rem; text-align: center; font-size: 0.8125rem; font-weight: 800; line-height: 1.2; color: var(--text-muted); }
+.fw-shield .icon { width: 5rem; height: 5rem; margin-bottom: 0.35rem; }
+.fw-shield[data-level="danger"] { color: var(--c-red); }
+.fw-shield[data-level="safe"], .fw-shield[data-level="locked"] { color: var(--c-blue); }
+.fix-effect { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.8125rem; font-weight: 700; color: var(--text-main); }
+.fix-effect .icon { width: 1.25rem; height: 1.25rem; }
+
+/* Changelog */
+.changelog-version { border-bottom: 1px solid var(--bg-border); }
+.changelog-version:last-child { border-bottom: 0; }
+.changelog-version summary { cursor: pointer; padding: 0.75rem 0; font-weight: 800; font-size: 1rem; }
+.changelog-version summary:hover { color: var(--primary); }
+.changelog-version[open] { padding-bottom: 0.75rem; }
+
 /* Release notes (rendered by markdown.js) */
 .release-notes { color: var(--text-main); font-size: 0.875rem; line-height: 1.55; }
 .release-notes h3 { font-size: 1.125rem; font-weight: 800; margin: 0.75rem 0 0.25rem; color: var(--primary); }

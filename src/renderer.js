@@ -101,7 +101,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
         setupLiveSpeedInterval();
         await checkDependencies();
-        await showWhatsNewAfterUpdate(usedBefore);
+        await showChangelogAfterUpdate(usedBefore);
     } catch (err) {
         console.error('Startup failed:', err);
         showToast('Startup error', String(err && err.message || err), true);
@@ -219,11 +219,48 @@ async function saveGlobal() {
     }
 }
 
+// Colours show what is safe: letting others in is the risk, blocking your own programs is only inconvenient.
 const POLICY_WORDS = {
-    allow: { word: 'ALLOWED', color: '--c-green', in: 'Any device can connect unless a rule blocks it', out: 'Programs can connect unless a rule blocks them' },
-    deny: { word: 'BLOCKED', color: '--c-red', in: 'Other devices cannot connect unless a rule allows it', out: 'Programs cannot connect unless a rule allows it' },
-    reject: { word: 'REJECTED', color: '--c-red', in: 'Other devices are refused unless a rule allows it', out: 'Programs are refused unless a rule allows it' }
+    allow: { word: 'ALLOWED', inColor: '--c-red', outColor: '--c-green', in: 'Anyone can connect unless a rule blocks it', out: 'Your programs can connect' },
+    deny: { word: 'BLOCKED', inColor: '--c-blue', outColor: '--c-amber', in: 'Only what your rules allow gets in', out: 'Only what your rules allow gets out' },
+    reject: { word: 'REJECTED', inColor: '--c-blue', outColor: '--c-amber', in: 'Only what your rules allow gets in', out: 'Only what your rules allow gets out' }
 };
+
+const iconSvg = (name, cls = '') => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+/** How safe the firewall is right now, for the shield: { level, icon, word, title, text }. A title means a warning is shown. */
+function firewallSafety() {
+    const { loaded, active, incoming, outgoing, rules } = ufwState;
+    if (!loaded || (active && (!incoming || !outgoing))) return { level: 'unknown', icon: 'shield-unknown', word: 'Unknown' };
+    if (!active) return { level: 'danger', icon: 'shield-alert', word: 'Not protected', title: 'Your firewall is off.', text: 'Other devices can reach every program that is listening on this computer. Turn it on with the switch above.' };
+    if (incoming === 'allow') {
+        return { level: 'danger', icon: 'shield-alert', word: 'Exposed', title: 'Your firewall lets everyone in.', text: 'Incoming is set to Allow, so other devices can reach this computer unless a rule blocks them. Set Incoming to Deny and press Apply.' };
+    }
+    if (rules.some(r => isBroadAllow(r) && !r.from && !r.to)) {
+        return { level: 'danger', icon: 'shield-alert', word: 'Exposed', title: 'One of your rules lets everyone in.', text: 'It allows everything from anywhere, so your Incoming setting has no effect. Delete that rule in the list below.' };
+    }
+    if (outgoing === 'allow') return { level: 'safe', icon: 'shield-ok', word: 'Protected' };
+    const some = rules.some(r => r.chain === 'out' && (r.action === 'allow' || r.action === 'limit'));
+    return {
+        level: 'locked', icon: 'shield-lock', word: 'Full lockdown', title: 'Full lockdown: very secure, but your connections stop working.',
+        text: `${some ? 'Only outgoing connections you allowed with a rule still work.' : 'This computer cannot start any connection.'} Internet, updates, network drives, file sharing, printers, Plex / Jellyfin and casting may stop working, also on your local network. To undo this, set Outgoing to Allow and press Apply.`
+    };
+}
+
+function renderFirewallShield() {
+    const { level, icon, word, title, text } = firewallSafety();
+    $('fwShield').dataset.level = level;
+    $('fwShield').querySelector('use').setAttribute('href', `#i-${icon}`);
+    $('fwShield').setAttribute('aria-label', `Firewall: ${word}`);
+    $('fwShieldText').textContent = word;
+    $('fwWarning').classList.toggle('hidden', !title);
+    $('fwWarning').classList.toggle('flex', !!title);
+    const color = `var(${level === 'danger' ? '--c-red' : '--c-amber'})`;
+    $('fwWarning').style.borderColor = color;
+    $('fwWarning').querySelector('.icon').style.color = color;
+    $('fwWarningTitle').textContent = title || '';
+    $('fwWarningText').textContent = text || '';
+}
 
 /** The "Current Firewall State" box: always what UFW reported, never what the dropdowns show. */
 function renderFirewallState() {
@@ -233,12 +270,13 @@ function renderFirewallState() {
     const policy = (label, value, dir) => {
         const p = POLICY_WORDS[value];
         if (!p) return row(label, 'UNKNOWN', '--text-muted', 'Could not be read');
-        return active ? row(label, p.word, p.color, p[dir]) : row(label, 'NOT FILTERED', '--c-amber', `Will be ${p.word.toLowerCase()} once the firewall is on`);
+        return active ? row(label, p.word, p[`${dir}Color`], p[dir]) : row(label, 'NOT FILTERED', '--c-amber', `Will be ${p.word.toLowerCase()} once the firewall is on`);
     };
     $('fwStateList').innerHTML = !loaded
         ? row('Firewall', 'NOT LOADED', '--text-muted', "Press 'Authenticate &amp; Refresh' below")
-        : row('Firewall', active ? 'ON' : 'OFF', active ? '--c-green' : '--c-amber', active ? 'Your rules are being enforced' : 'No rules are being enforced')
+        : row('Firewall', active ? 'ON' : 'OFF', active ? '--c-green' : '--c-red', active ? 'Your rules are being enforced' : 'No rules are being enforced')
             + policy('Incoming', incoming, 'in') + policy('Outgoing', outgoing, 'out');
+    renderFirewallShield();
     updateDefaultsHint();
 }
 
@@ -341,7 +379,7 @@ const ruleNumbers = (rules) => `rule${rules.length === 1 ? '' : 's'} ${positionL
 function ruleWarning(a) {
     if (a.bypassedBy.length) return ['--c-red', `⚠ Not fully working: ${ruleNumbers(a.bypassedBy)} above let${a.bypassedBy.length === 1 ? 's' : ''} connections through first`];
     if (a.dead) return ['--c-amber', `Has no effect: rule ${positionList([a.dead])} above already blocks this`];
-    if (a.redundant) return ['--text-muted', a.redundant.by ? `Not needed: ${a.redundant.text} rule ${positionList([a.redundant.by])}` : `Not needed: ${a.redundant.text}`];
+    if (a.redundant) return ['--text-muted', a.redundant.by ? `Redundant: ${a.redundant.text} rule ${positionList([a.redundant.by])}` : `Redundant: ${a.redundant.text}`];
     return null;
 }
 
@@ -498,45 +536,56 @@ function plainRule(r) {
 const RULE_FIXES = [
     {
         id: 'both', options: { order: true, cleanup: true }, title: 'Repair and tidy up', always: false,
-        text: 'Makes your block rules work and removes rules you do not need. What you allowed on purpose keeps working.',
-        means: (p) => `${blockedText(p)} Everything else you allowed keeps working. The removed rules made no difference.${lockdownHint(p)}`
+        text: 'Only removes redundant rules (duplicates of what another rule already does) and makes your own block rules work.',
+        effect: (p) => ['same', `Your connections stay the way you set them. ${blockOnlyText(p)}`],
+        means: (p) => `Only redundant rules are removed. Everything else you allowed keeps working.${lockdownHint(p)}`
     },
     {
         id: 'tighten', options: { order: true, cleanup: true, tighten: true }, title: 'Lock down my network',
         text: 'The safest choice. Devices on your network can only use the services you allowed one by one, instead of everything on this computer.',
+        effect: () => ['change', 'This changes your connectivity: it also removes rules that are in use, not only redundant ones.'],
         means: (p) => `Devices on your network can no longer reach everything on this computer. ${stillAllowedText(p)}${ufwState.incoming === 'allow' ? ' Your Incoming default is Allow, so set it to Deny as well or this has little effect.' : ''} Anything else that relied on it stops working until you allow it on its card.`
     },
     {
         id: 'order', options: { order: true, cleanup: false }, title: 'Only repair my block rules', always: true,
         text: 'Moves block rules above the "allow" rules that let connections through before the block is read. Removes nothing.',
         done: 'All your block rules are working.',
-        means: (p) => `${blockedText(p)} No rules are removed.`
+        effect: (p) => ['same', `No rules are removed. ${blockOnlyText(p)}`],
+        means: () => 'Your block rules move to where the firewall reads them in time. Everything else stays the same.'
     },
     {
-        id: 'cleanup', options: { order: false, cleanup: true }, title: 'Only remove rules I do not need', always: true,
-        text: 'Removes rules that another rule already covers. Changes nothing about what is allowed or blocked.',
-        done: 'You have no unneeded rules.',
-        means: (p) => `Nothing changes in what is allowed or blocked. Your list just gets shorter and easier to read.${lockdownHint(p)}`
+        id: 'cleanup', options: { order: false, cleanup: true }, title: 'Only remove redundant rules', always: true,
+        text: 'Removes rules that do nothing because another rule already does the same job.',
+        done: 'You have no redundant rules.',
+        effect: () => ['same', 'Your connectivity does not change. Everything allowed stays allowed, everything blocked stays blocked.'],
+        means: (p) => `Your list just gets shorter and easier to read.${lockdownHint(p)}`
     },
     {
         id: 'exceptions', options: { order: false, cleanup: false, exceptions: true }, title: 'Make my blocked exceptions work',
-        text: 'Some "allow" rules sit below a block and do nothing. This moves them up, which opens that access. Only choose it if you want that.',
+        text: 'Some "allow" rules sit below a block and do nothing. This moves them up. Only choose it if you want that access.',
+        effect: () => ['change', 'This changes your connectivity: it opens access that is blocked now.'],
         means: (p) => `This opens access that is blocked now: ${p.moved.map(m => plainRule(m.rule)).join('; ')}.`
     }
 ];
 
+/** One line under each fix that answers "will this break anything?". */
+function effectHtml(fix, plan) {
+    const [kind, text] = fix.effect(plan);
+    return `<p class="fix-effect"><span style="color: var(${kind === 'same' ? '--c-blue' : '--c-amber'})">${iconSvg(kind === 'same' ? 'shield-ok' : 'warning')}</span><span>${escapeHtml(text)}</span></p>`;
+}
+
 const listText = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 const ruleSubject = (r) => { const o = ruleOrigin(r); return (o && SHORT_NAMES[o.svc.id]) || (r.ports || r.app ? ruleParts(r).to : `traffic from ${ruleParts(r).from}`); };
-
-function blockedText(plan) {
-    const names = [...new Set(plan.moved.map(m => ruleSubject(m.rule)))];
-    return names.length ? `Your block on ${listText(names)} will really work, also for devices that could get past it until now.` : 'Your block rules already work.';
-}
 
 /** Tidying removes the per-service rules that locking down would keep, so say so before it is too late. */
 function lockdownHint(plan) {
     return plan.removed.some(x => x.by && isBroadAllow(x.by) && !isBroadAllow(x.rule))
         ? ' Want "Lock down my network"? Choose that one instead of this, because it needs some of the rules removed here.' : '';
+}
+
+function blockOnlyText(plan) {
+    const names = [...new Set(plan.moved.map(m => ruleSubject(m.rule)))];
+    return names.length ? `The only difference: ${listText(names)}, which you chose to block, will really be blocked.` : '';
 }
 
 function stillAllowedText(plan) {
@@ -598,7 +647,7 @@ function showFixChoices() {
         const badge = fix.id === recommended ? '<span class="diff-tag added ml-2">Recommended</span>' : fix.id === 'tighten' ? '<span class="diff-tag same ml-2">Safest</span>' : '';
         return `<div class="fix-card ${nothing ? 'done' : ''} ${fix.id === recommended ? 'recommended' : ''}">
                 <div class="min-w-0"><h4 class="font-extrabold text-base text-themetext">${fix.title}${badge}</h4>
-                    <p class="text-sm font-semibold text-thememuted mt-1">${nothing ? `✓ ${fix.done}` : fix.text}</p>${nothing ? '' : `<p class="mt-2 space-x-1">${tags}</p>`}</div>
+                    <p class="text-sm font-semibold text-thememuted mt-1">${nothing ? `✓ ${fix.done}` : fix.text}</p>${nothing ? '' : `<div class="mt-2">${effectHtml(fix, p)}</div><p class="mt-2 space-x-1">${tags}</p>`}</div>
                 ${nothing ? '' : `<button data-fix="${fix.id}" class="flex-shrink-0 px-5 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition">Compare</button>`}
             </div>`;
     }).join('');
@@ -616,8 +665,9 @@ function showFixPreview(id) {
     $('fixTitle').textContent = fix.title;
     $('fixSubtitle').textContent = 'Compare your rules. Nothing changes until you press an Apply button.';
     $('fixMeans').textContent = fix.means(plan);
+    $('fixEffect').innerHTML = effectHtml(fix, plan);
     $('fixCounts').innerHTML = ['removed', 'added', 'moved', 'same'].map(k => `<span class="diff-tag ${k}">${diff.count(k)} ${DIFF_LABELS[k]}</span>`).join('');
-    const why = new Map(plan.removed.map(x => [x.rule, x.by ? `Not needed: "${plainRule(x.by)}" already covers it` : x.text]));
+    const why = new Map(plan.removed.map(x => [x.rule, x.by ? `Redundant: "${plainRule(x.by)}" already covers it` : x.text]));
     const count = (n) => `(${n} rule${n === 1 ? '' : 's'}, read from top to bottom)`;
     const row = (r, i, note) => `<li class="diff-row ${diff.state(r)}"><span class="w-6 flex-shrink-0 font-mono font-bold text-thememuted">${i + 1}</span>
             <span class="flex-1 min-w-0"><span class="diff-name font-bold">${escapeHtml(plainRule(r))}</span>${note ? `<span class="block text-xs font-semibold text-thememuted mt-0.5">${escapeHtml(note)}</span>` : ''}</span>
@@ -846,7 +896,9 @@ function setupFirewallModule() {
     $('ufwApplyDefaultsBtn').addEventListener('click', () => {
         const inc = $('ufwDefaultIn').value;
         const out = $('ufwDefaultOut').value;
-        queueOrExecuteUfw([`ufw default ${inc} incoming`, `ufw default ${out} outgoing`], `Default policies updated: IN=${inc.toUpperCase()}, OUT=${out.toUpperCase()}`);
+        const apply = () => queueOrExecuteUfw([`ufw default ${inc} incoming`, `ufw default ${out} outgoing`], `Default policies updated: IN=${inc.toUpperCase()}, OUT=${out.toUpperCase()}`);
+        if (out === 'allow' || ufwState.outgoing === out) { apply(); return; }
+        showConfirm('Block Outgoing Connections?', `${inc === 'allow' ? '' : 'This is full lockdown: very secure, but with almost no connectivity. '}Internet, updates, network drives, file sharing, printers, Plex / Jellyfin and casting may stop working, also on your local network.\n\nYou can undo it by setting Outgoing to Allow.`, 'bg-[var(--c-amber)] text-black', 'Block Outgoing', apply);
     });
 
     $('ufwDeleteAllBtn').addEventListener('click', () => {
@@ -902,7 +954,7 @@ function setupFullWindow() {
     window.addEventListener('keydown', (e) => {
         const modalOpen = ['settingsModal', 'supportModal', 'depsModal'].some(id => !$(id).classList.contains('hidden'));
         if (e.key === 'Escape' && !infoAnchor && !confirmState) {
-            const top = ['updateModal', 'whatsNewModal'].find(isDialogOpen);
+            const top = ['updateModal', 'changelogModal'].find(isDialogOpen);
             if (top) { setDialog(top, false); e.stopImmediatePropagation(); return; }
         }
         if (e.key !== 'Escape' || infoAnchor || confirmState || modalOpen || e.target.tagName === 'SELECT') return;
@@ -936,17 +988,30 @@ function parseLogLine(line) {
     };
 }
 
+/** What each kind of log line means, in the order they are matched. */
+const LOG_KINDS = [
+    { match: /LIMIT/, icon: 'shield-clock', color: '--c-blue', word: 'Too many tries', legend: 'Too many attempts, stopped', hint: 'Stopped: too many attempts in a short time. You are safe from it.' },
+    { match: /BLOCK/, icon: 'shield-ok', color: '--c-blue', word: 'Blocked', legend: 'Blocked, you are safe from it', hint: 'Your firewall stopped this. It did not get in, so you are safe from it.', out: 'Your firewall stopped this. It did not leave your computer.' },
+    { match: /ALLOW/, icon: 'allowed', color: '--c-green', word: 'Allowed', legend: 'Allowed by a rule or default', hint: 'Let through by one of your rules or a default.' },
+    { match: /INVALID/, icon: 'warning', color: '--c-amber', word: 'Damaged', legend: 'Damaged or unexpected packet', hint: 'A damaged or unexpected packet. This is common and usually harmless.' },
+    { match: /./, icon: 'eye', color: '--text-muted', word: 'Noted', legend: 'Only noted, not blocked by this entry', hint: 'Written down by a higher logging level. This entry does not say whether it was allowed or blocked.' }
+];
+const logKind = (action) => LOG_KINDS.find(k => k.match.test(action));
+
 function renderFirewallLog() {
     const status = $('fwLogStatus');
     if (logPaused) status.textContent = `Paused${logUnseen ? ` (${logUnseen} new)` : ''}`;
     const query = $('fwLogSearch').value.trim().toLowerCase();
     const kind = $('fwLogFilter').value;
     const rows = (logPaused ? logFrozen : logEntries).filter(e => (kind === 'all' || e.action.includes(kind))
-        && (!query || [e.time, e.action, e.dir, e.from, e.to, e.port, e.proto, e.iface].join(' ').toLowerCase().includes(query)));
-    const color = (a) => (a.includes('BLOCK') ? '--c-red' : a.includes('ALLOW') ? '--c-green' : '--c-amber');
+        && (!query || [e.time, e.action, logKind(e.action).word, e.dir, e.from, e.to, e.port, e.proto, e.iface].join(' ').toLowerCase().includes(query)));
+    const result = (e) => {
+        const k = logKind(e.action);
+        return `<td class="px-5 py-2 font-extrabold" title="${escapeHtml(e.dir === 'Outgoing' && k.out ? k.out : k.hint)}"><span class="flex items-center gap-2" style="color: var(${k.color})">${iconSvg(k.icon, 'w-6 h-6')}${k.word}</span></td>`;
+    };
     const cell = (v, cls = '') => `<td class="px-5 py-2 ${cls}">${escapeHtml(v || '-')}</td>`;
     $('fwLogRows').innerHTML = rows.length
-        ? rows.map(e => `<tr title="${escapeHtml(e.date)}">${cell(e.time, 'font-mono text-thememuted')}<td class="px-5 py-2 font-extrabold" style="color: var(${color(e.action)})">${escapeHtml(e.action)}</td>${cell(e.dir, 'font-bold')}${cell(e.from, 'font-mono')}${cell(e.to, 'font-mono')}${cell(e.port, 'font-mono font-bold')}${cell(e.proto)}${cell(e.iface, 'font-mono text-thememuted')}</tr>`).join('')
+        ? rows.map(e => `<tr title="${escapeHtml(e.date)}">${cell(e.time, 'font-mono text-thememuted')}${result(e)}${cell(e.dir, 'font-bold')}${cell(e.from, 'font-mono')}${cell(e.to, 'font-mono')}${cell(e.port, 'font-mono font-bold')}${cell(e.proto)}${cell(e.iface, 'font-mono text-thememuted')}</tr>`).join('')
         : `<tr><td colspan="8" class="text-center py-10 text-thememuted font-bold italic">${logEntries.length ? 'Nothing matches your search.' : 'Waiting for firewall activity...'}</td></tr>`;
 }
 
@@ -994,6 +1059,7 @@ function closeFirewallLog() {
 }
 
 function setupFirewallLog() {
+    $('fwLogLegend').innerHTML = LOG_KINDS.map(k => `<span class="flex items-center gap-1.5"><span style="color: var(${k.color})">${iconSvg(k.icon, 'w-4 h-4')}</span>${k.legend}</span>`).join('');
     $('fwLogsBtn').addEventListener('click', openFirewallLog);
     $('fwLogBackBtn').addEventListener('click', closeFirewallLog);
     $('fwLogPauseBtn').addEventListener('click', () => setLogPaused(!logPaused));
@@ -1075,7 +1141,7 @@ function setupInfoPopup() {
     document.addEventListener('scroll', (e) => { if (e.target !== $('infoBody')) placeInfo(); }, true);
 }
 
-// ------------- UPDATES & WHAT'S NEW -------------
+// ------------- UPDATES & CHANGELOG -------------
 const isDialogOpen = (id) => !$(id).classList.contains('hidden');
 function setDialog(id, open) {
     $(id).classList.toggle('hidden', !open);
@@ -1106,33 +1172,37 @@ async function runUpdateCheck() {
     else show('current', "You're up to date", `DU Limiter ${res.current} is the latest version.`);
 }
 
-async function openWhatsNew(since) {
-    const releases = await window.api.getReleaseNotes(since);
+/** The last versions, newest open. After an update (`since` = the version before it) all new ones are open. */
+async function openChangelog(since, updated = false) {
+    const releases = await window.api.getChangelog(since);
     if (!releases.length) return false;
-    $('whatsNewVersion').textContent = `Version ${releases[0].version}${releases[0].date ? ` · ${releases[0].date}` : ''}`;
-    $('whatsNewNotes').innerHTML = releases.map((r, i) => (i ? `<h3>Version ${escapeHtml(r.version)}</h3>` : '') + renderMarkdown(r.notes)).join('');
-    setDialog('whatsNewModal', true);
-    $('whatsNewNotes').scrollTop = 0;
+    $('changelogTitle').textContent = updated ? `DU Limiter was updated to ${releases[0].version}` : 'Changelog';
+    $('changelogVersion').textContent = updated ? "Here is what's new. Older versions are below." : `What changed in ${releases.length === 1 ? 'this version' : `the last ${releases.length} versions`}. Click a version to open it.`;
+    $('changelogNotes').innerHTML = releases.map((r, i) => `<details class="changelog-version" ${i === 0 || r.isNew ? 'open' : ''}>
+            <summary>Version ${escapeHtml(r.version)} <span class="text-xs font-semibold text-thememuted ml-1">${escapeHtml(r.date)}</span>${r.isNew || (updated && i === 0) ? '<span class="diff-tag added ml-2">New</span>' : i === 0 ? '<span class="diff-tag same ml-2">Installed</span>' : ''}</summary>
+            ${renderMarkdown(r.notes)}</details>`).join('');
+    setDialog('changelogModal', true);
+    $('changelogNotes').scrollTop = 0;
     return true;
 }
 
 /** Once after an update. A first install has nothing to compare with, so it is only remembered. */
-async function showWhatsNewAfterUpdate(usedBefore) {
+async function showChangelogAfterUpdate(usedBefore) {
     const { version } = await window.api.getAppInfo();
     const last = currentSettings.lastSeenVersion;
     if (last === version) return;
-    if (last || usedBefore) await openWhatsNew(last);
+    if (last || usedBefore) await openChangelog(last, true);
     currentSettings.lastSeenVersion = version;
     saveSettings();
 }
 
 function setupUpdateDialogs() {
     window.api.onOpenUpdateCheck(runUpdateCheck);
-    window.api.onOpenWhatsNew(() => openWhatsNew());
+    window.api.onOpenChangelog(() => openChangelog());
     $('settingsUpdateLink').addEventListener('click', runUpdateCheck);
-    $('settingsWhatsNewLink').addEventListener('click', () => openWhatsNew());
+    $('settingsChangelogLink').addEventListener('click', () => openChangelog());
     $('updateRetryBtn').addEventListener('click', runUpdateCheck);
-    for (const id of ['whatsNewCloseBtn', 'whatsNewDoneBtn']) $(id).addEventListener('click', () => setDialog('whatsNewModal', false));
+    for (const id of ['changelogCloseBtn', 'changelogDoneBtn']) $(id).addEventListener('click', () => setDialog('changelogModal', false));
     $('updateCloseBtn').addEventListener('click', () => { updateRun++; setDialog('updateModal', false); });
 }
 

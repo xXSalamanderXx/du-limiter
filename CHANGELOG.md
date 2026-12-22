@@ -5,6 +5,34 @@ as the release notes.
 
 ## [Unreleased]
 
+### ✨ Highlights
+
+- 🛡️ **A shield shows how safe you are**: exposed, protected or in full lockdown.
+- 👁️ **Live logs have icons**, with a protective shield for everything the firewall stopped.
+- 📜 **Changelog** replaces What's New and keeps the last 10 versions.
+
+### 🆕 New
+
+#### Firewall shield
+| Shield | Meaning |
+|---|---|
+| 🔴 Red with a warning | Exposed: the firewall is off, Incoming is set to Allow, or a rule lets everyone in |
+| 🔵 Blue with a tick | Protected: others are kept out and your own connections work |
+| 🔵 Blue with a padlock | Full lockdown: Incoming and Outgoing are both blocked |
+
+- Full lockdown shows a warning that the internet, file sharing, Plex / Jellyfin and other local network services may stop working. You are also asked to confirm before Outgoing is blocked.
+
+#### Changelog
+- Shows the last 10 versions. Click a version to open it.
+- Still opens once after an update, with the new versions marked.
+- Open it from **Help → Changelog**, **Help → About** or the bottom of Settings.
+
+### 🎨 Improved
+
+- **Live logs** use plain words (*Blocked*, *Allowed*, *Too many tries*) with an icon each and a short explanation of what they mean.
+- **Fix Rules** now says for each fix whether it changes your connectivity. Tidying up only removes redundant rules.
+- Icons on the **Process Limits** and **System Firewall** tabs.
+
 ## [1.5.0] - 2026-12-22
 
 ### ✨ Highlights

@@ -49,7 +49,7 @@ const INFO = {
     'default-out': {
         title: 'Outgoing Connections',
         about: 'What happens when a program on this computer connects to the internet or your network and no rule below matches.',
-        tip: 'Allow. With Deny or Reject, web browsing, updates, email and even looking up website names stop working until you add a rule for each one.'
+        tip: 'Allow. With Deny or Reject, web browsing, updates, email, network shares and even looking up website names stop working until you add a rule for each one.'
     },
     'svc-lan': {
         title: 'Local Network (LAN)',
@@ -161,12 +161,12 @@ const INFO = {
     },
     'fw-state': {
         title: 'Current Firewall State',
-        about: 'What your firewall is really doing right now, read from the system. The boxes next to it are for changing it; this one only changes once a change has been applied.\n\nIncoming and Outgoing describe what happens when no rule matches. The Allow/Block cards and custom rules are exceptions to them.',
+        about: 'What your firewall is really doing right now, read from the system. The boxes next to it are for changing it; this one only changes once a change has been applied.\n\nThe shield sums it up:\n• Red with ! : exposed. The firewall is off or lets everyone in.\n• Blue with a tick: protected. Others are kept out and your own connections work.\n• Blue with a padlock: full lockdown. Nothing gets in or out unless a rule allows it, so most things stop working.\n\nIncoming and Outgoing describe what happens when no rule matches. The Allow/Block cards and custom rules are exceptions to them.',
         tip: 'Firewall ON, Incoming BLOCKED, Outgoing ALLOWED.'
     },
     'fw-logs': {
         title: 'Live Firewall Log',
-        about: 'Connections the firewall reports, newest first, as they happen. It is useful for finding out why an app cannot connect: start it, then look for its port or address here.\n\nSeeing blocked entries is normal. Routers, TVs and phones constantly announce themselves on the network.\n\nPause freezes the list. Clear only empties this view, not the system log. Logging stops being read when you go back.',
+        about: 'Connections the firewall reports, newest first, as they happen. It is useful for finding out why an app cannot connect: start it, then look for its port or address here.\n\nA shield with a tick means the firewall stopped it and you are safe from it. Seeing these is normal. Routers, TVs and phones constantly announce themselves on the network.\n\nPause freezes the list. Clear only empties this view, not the system log. Logging stops being read when you go back.',
         extra: ['Why is something missing?', 'With Low, UFW logs connections stopped by the default behaviour, but not those stopped by your own Block rules. It also limits repeated messages. Medium and High add allowed connections and more detail.'],
         tip: 'Keep it on Low. Higher levels write a lot to your disk, so switch back when you are done.'
     },

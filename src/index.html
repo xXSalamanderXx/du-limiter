@@ -9,6 +9,19 @@
     <script src="themes.js"></script>
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col font-sans">
+    <!-- Icons shared by the tabs, firewall state, fixes and live log: <svg class="icon"><use href="#i-name"/></svg> -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+        <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6c0 4.8-3.2 8.6-7.5 10-4.3-1.4-7.5-5.2-7.5-10v-6z" fill="currentColor" fill-opacity="0.18"/></symbol>
+        <symbol id="i-shield-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6c0 4.8-3.2 8.6-7.5 10-4.3-1.4-7.5-5.2-7.5-10v-6z" fill="currentColor" fill-opacity="0.18"/><path stroke-width="2.4" d="M8.3 12l2.6 2.6 4.8-5"/></symbol>
+        <symbol id="i-shield-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6c0 4.8-3.2 8.6-7.5 10-4.3-1.4-7.5-5.2-7.5-10v-6z" fill="currentColor" fill-opacity="0.18"/><path stroke-width="2.4" d="M12 7.5v5M12 16v.01"/></symbol>
+        <symbol id="i-shield-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6c0 4.8-3.2 8.6-7.5 10-4.3-1.4-7.5-5.2-7.5-10v-6z" fill="currentColor" fill-opacity="0.18"/><rect x="8.4" y="11" width="7.2" height="5.4" rx="1" fill="currentColor"/><path d="M9.9 11V9.4a2.1 2.1 0 014.2 0V11"/></symbol>
+        <symbol id="i-shield-unknown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6c0 4.8-3.2 8.6-7.5 10-4.3-1.4-7.5-5.2-7.5-10v-6z" fill="currentColor" fill-opacity="0.18"/><path stroke-width="2" d="M9.9 9.6a2.1 2.1 0 114 .9c-.4.9-1.9 1.2-1.9 2.5M12 16v.01"/></symbol>
+        <symbol id="i-shield-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l7.5 3v6c0 4.8-3.2 8.6-7.5 10-4.3-1.4-7.5-5.2-7.5-10v-6z" fill="currentColor" fill-opacity="0.18"/><circle cx="12" cy="11.8" r="4"/><path d="M12 9.8v2.1l1.4 1"/></symbol>
+        <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 18.5a9.5 9.5 0 1114.8 0"/><path stroke-width="2.4" d="M12 14l4-5"/><circle cx="12" cy="14" r="1.4" fill="currentColor"/><path d="M5.8 13h.01M8 8.2h.01M18.2 13h.01"/></symbol>
+        <symbol id="i-allowed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2" fill="currentColor" fill-opacity="0.12"/><path stroke-width="2.2" d="M7.5 12h9M13 8.5l3.5 3.5-3.5 3.5"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></symbol>
+        <symbol id="i-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l9.3 16.3H2.7z" fill="currentColor" fill-opacity="0.18"/><path stroke-width="2.2" d="M12 9.5v4.3M12 16.8v.01"/></symbol>
+    </svg>
     
     <!-- Full Screen Loading Overlay -->
     <div id="loadingOverlay" class="fixed inset-0 z-[999] flex items-center justify-center bg-black/60 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
@@ -82,8 +95,8 @@
         </div>
 
         <nav class="flex space-x-10 mt-4 ml-2">
-            <button id="tabLimitsBtn" class="pb-3 text-sm font-extrabold uppercase tracking-widest text-themeprimary border-b-[3px] border-themeprimary transition-all">Process Limits</button>
-            <button id="tabFirewallBtn" class="pb-3 text-sm font-extrabold uppercase tracking-widest text-thememuted hover:text-themetext border-b-[3px] border-transparent transition-all">System Firewall</button>
+            <button id="tabLimitsBtn" class="flex items-center pb-3 text-sm font-extrabold uppercase tracking-widest text-themeprimary border-b-[3px] border-themeprimary transition-all"><svg class="icon w-5 h-5 mr-2" aria-hidden="true"><use href="#i-gauge"/></svg>Process Limits</button>
+            <button id="tabFirewallBtn" class="flex items-center pb-3 text-sm font-extrabold uppercase tracking-widest text-thememuted hover:text-themetext border-b-[3px] border-transparent transition-all"><svg class="icon w-5 h-5 mr-2" aria-hidden="true"><use href="#i-shield"/></svg>System Firewall</button>
         </nav>
     </header>
 
@@ -157,9 +170,13 @@
             </div>
             
             <!-- What is in force right now (read from UFW, not from the dropdowns) -->
-            <div class="bg-themecard p-5 rounded-xl shadow-md border border-themeborder flex-[1.6_1_19rem] flex flex-col justify-center">
+            <div class="bg-themecard p-5 rounded-xl shadow-md border border-themeborder flex-[2_1_25rem] flex items-center gap-5">
+                <!-- Shield: red = exposed, blue = protected, padlock = everything blocked -->
+                <div id="fwShield" class="fw-shield" data-level="unknown" role="img" aria-live="polite"><svg class="icon"><use href="#i-shield-unknown"/></svg><span id="fwShieldText"></span></div>
+                <div class="min-w-0 flex-1">
                 <h3 class="font-extrabold text-sm text-themetext mb-3 flex items-center">Current Firewall State:<button type="button" class="info-btn ml-2" data-info="fw-state" aria-label="More information" title="More information">i</button></h3>
                 <dl id="fwStateList" class="space-y-2 text-sm"></dl>
+                </div>
             </div>
 
             <!-- Default Policies -->
@@ -184,6 +201,9 @@
                  </div>
             </div>
         </div>
+
+        <!-- Exposed, firewall off, or full lockdown: what it means in practice -->
+        <div id="fwWarning" class="hidden normal-only items-start gap-3 mb-4 px-4 py-3 rounded-xl border-2 text-sm flex-shrink-0" role="alert"><svg class="icon w-6 h-6 flex-shrink-0"><use href="#i-warning"/></svg><p class="text-themetext font-semibold"><b id="fwWarningTitle" class="font-extrabold"></b> <span id="fwWarningText"></span></p></div>
 
         <!-- One-click service cards, built from FIREWALL_SERVICES in guide.js -->
         <div class="mb-4 flex-shrink-0 normal-only" id="quickRules">
@@ -292,7 +312,7 @@
                 <input type="text" id="fwLogSearch" placeholder="e.g. 192.168.1.50, 443 or UDP" class="bg-themecard border border-themeborder text-themetext text-sm rounded-lg py-2 px-3 font-bold outline-none focus:ring-2 focus:ring-themeprimary placeholder:text-thememuted">
             </label>
             <label class="field w-44"><span>Show</span>
-                <div class="select-wrap"><select id="fwLogFilter" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="all">Everything</option><option value="BLOCK">Blocked only</option><option value="ALLOW">Allowed only</option></select></div>
+                <div class="select-wrap"><select id="fwLogFilter" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="all">Everything</option><option value="BLOCK">Blocked only</option><option value="ALLOW">Allowed only</option><option value="AUDIT">Only noted</option></select></div>
             </label>
             <label class="field w-52"><span>How much UFW logs</span>
                 <div class="select-wrap"><select id="fwLogLevel" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="off">Off</option><option value="low">Low (recommended)</option><option value="medium">Medium</option><option value="high">High</option><option value="full">Full (very noisy)</option></select></div>
@@ -300,6 +320,7 @@
             <button id="fwLogPauseBtn" class="bg-themecard flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm w-24 justify-center">Pause</button>
             <button id="fwLogClearBtn" class="bg-themecard flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm">Clear</button>
         </div>
+        <div id="fwLogLegend" class="flex flex-wrap gap-x-6 gap-y-1 mb-3 text-xs font-semibold text-thememuted flex-shrink-0"></div>
         <p id="fwLogNotice" class="hidden mb-4 px-4 py-3 rounded-lg text-sm font-bold border border-[var(--c-amber)] text-themetext flex-shrink-0"></p>
         <div class="flex-1 min-h-0 bg-themecard rounded-xl shadow-lg border border-themeborder overflow-auto">
             <table class="w-full text-left whitespace-nowrap text-sm">
@@ -370,6 +391,7 @@
                 <div class="rounded-xl border border-themeborder bg-themebg px-4 py-3 mb-3 text-sm flex-shrink-0">
                     <b class="text-themetext">What this means for you</b>
                     <p id="fixMeans" class="font-semibold text-themetext mt-1"></p>
+                    <div id="fixEffect" class="mt-2"></div>
                 </div>
                 <div id="fixCounts" class="flex flex-wrap items-center gap-2 mb-3 flex-shrink-0"></div>
                 <div class="flex-1 min-h-0 grid grid-cols-2 gap-4">
@@ -411,17 +433,17 @@
         </div>
     </div>
 
-    <!-- What's New: shown once after an update -->
-    <div id="whatsNewModal" class="fixed inset-0 bg-black/70 z-[120] hidden items-center justify-center p-4">
-        <div role="dialog" aria-labelledby="whatsNewTitle" class="bg-themecard w-[46rem] max-w-full max-h-full rounded-2xl shadow-2xl p-7 border border-themeborder flex flex-col">
+    <!-- Changelog: the last 10 versions, also shown once after an update -->
+    <div id="changelogModal" class="fixed inset-0 bg-black/70 z-[120] hidden items-center justify-center p-4">
+        <div role="dialog" aria-labelledby="changelogTitle" class="bg-themecard w-[46rem] max-w-full max-h-full rounded-2xl shadow-2xl p-7 border border-themeborder flex flex-col">
             <div class="flex items-center justify-between gap-4 mb-4 flex-shrink-0">
                 <div class="flex items-center space-x-4">
                     <img src="assets/icon.png" class="w-14 h-14 rounded-xl" alt="">
-                    <div><h3 id="whatsNewTitle" class="text-xl font-extrabold text-themetext">What's New in DU Limiter</h3><p id="whatsNewVersion" class="text-sm font-semibold text-thememuted"></p></div>
+                    <div><h3 id="changelogTitle" class="text-xl font-extrabold text-themetext">Changelog</h3><p id="changelogVersion" class="text-sm font-semibold text-thememuted"></p></div>
                 </div>
-                <button id="whatsNewCloseBtn" aria-label="Close" title="Close" class="flex-shrink-0 p-2 bg-themebg rounded-lg text-themetext hover:text-themeprimary border border-themeborder transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+                <button id="changelogCloseBtn" aria-label="Close" title="Close" class="flex-shrink-0 p-2 bg-themebg rounded-lg text-themetext hover:text-themeprimary border border-themeborder transition-colors"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"></path></svg></button>
             </div>
-            <div id="whatsNewNotes" class="release-notes flex-1 min-h-0 overflow-y-auto bg-themebg border border-themeborder rounded-xl px-5 py-3"></div>
+            <div id="changelogNotes" class="release-notes flex-1 min-h-0 overflow-y-auto bg-themebg border border-themeborder rounded-xl px-5 py-3"></div>
             <div class="mt-5 text-center flex-shrink-0">
                 <p class="text-sm font-bold text-themetext mb-3">Enjoying DU Limiter? It is free and made in my spare time. A star helps others find it.</p>
                 <div class="flex flex-wrap items-center justify-center gap-3">
@@ -429,7 +451,7 @@
                     <button data-link="profile" class="px-5 py-2.5 rounded-xl font-bold bg-themebg border border-themeborder text-themetext text-sm hover:border-themeprimary hover:text-themeprimary transition flex items-center h-12"><svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zm10-3v6m3-3h-6"></path></svg>Follow xXSalamanderXx</button>
                     <button data-link="support" aria-label="Buy me a coffee" title="Buy me a coffee" class="transition-transform hover:scale-105"><img src="assets/bmc-button.png" class="h-12" alt="Buy me a coffee"></button>
                 </div>
-                <button id="whatsNewDoneBtn" class="px-6 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition mt-5 px-10">Continue</button>
+                <button id="changelogDoneBtn" class="px-6 py-2.5 rounded-xl font-extrabold text-sm bg-themeprimary text-themeptext hover:bg-themehover transition mt-5 px-10">Continue</button>
             </div>
         </div>
     </div>
@@ -531,7 +553,7 @@
                 </div>
 
                 <div class="flex items-center gap-1 flex-col items-center pt-4 mt-2 border-t border-themeborder text-sm text-[var(--text-settings-muted)] font-bold">
-                    <span>DU Limiter v<span class="app-version">1.0.0</span> · <a class="ext-link" id="settingsUpdateLink">Check for Updates</a> · <a class="ext-link" id="settingsWhatsNewLink">What's New</a></span>
+                    <span>DU Limiter v<span class="app-version">1.0.0</span> · <a class="ext-link" id="settingsUpdateLink">Check for Updates</a> · <a class="ext-link" id="settingsChangelogLink">Changelog</a></span>
                     <span><a class="ext-link" data-link="repo">GitHub</a> · <a class="ext-link" data-link="issues">Report a Bug</a> · <a class="ext-link" data-link="profile">@xXSalamanderXx</a></span>
                 </div>
             </div>

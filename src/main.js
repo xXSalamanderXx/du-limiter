@@ -235,14 +235,21 @@ async function showAbout() {
     const options = {
         type: 'info',
         title: 'About DU Limiter',
-        buttons: ['OK', 'Open GitHub'],
+        buttons: ['OK', 'Changelog', 'Open GitHub'],
         defaultId: 0,
+        cancelId: 0,
         message: `DU Limiter\nVersion ${APP_VERSION}`,
         detail: `Advanced, visual network shaping & firewall management for Linux.\nCreated by xXSalamanderXx 👨‍💻\n${LINKS.repo}\n\n⚠️ DISCLAIMER:\nThis application integrates directly with kernel routing (tc, cgroups, iptables, ufw). The creator is not liable for unintended network disruptions.`
     };
     const parent = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null;
     const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-    if (response === 1) shell.openExternal(LINKS.repo);
+    if (response === 1) openChangelog();
+    if (response === 2) shell.openExternal(LINKS.repo);
+}
+
+function openChangelog() {
+    focusWindow();
+    send('open-changelog');
 }
 
 // ---------- Update check ----------
@@ -276,18 +283,19 @@ ipcMain.handle('check-updates', async () => {
     }
 });
 
-/** Sections of the bundled CHANGELOG.md that are newer than `since`, or only this version's. */
-ipcMain.handle('release-notes', (_e, since) => {
+const CHANGELOG_LIMIT = 10;
+
+/** The newest versions in the bundled CHANGELOG.md. `isNew` marks those after `since`, the version used before. */
+ipcMain.handle('changelog', (_e, since) => {
     try {
         const text = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8').replace(/^\[[^\]]+\]: .*$/gm, '');
         const known = typeof since === 'string' && /^\d+\.\d+\.\d+$/.test(since);
         return text.split(/^## /m).slice(1).map(part => {
             const m = part.match(/^\[(\d+\.\d+\.\d+)\](?: - (\S+))?.*\n([\s\S]*)$/);
-            return m && { version: m[1], date: m[2] || '', notes: m[3].trim() };
-        }).filter(r => r && compareVersions(r.version, APP_VERSION) <= 0
-            && (known ? compareVersions(r.version, since) > 0 : r.version === APP_VERSION));
+            return m && { version: m[1], date: m[2] || '', notes: m[3].trim(), isNew: known && compareVersions(m[1], since) > 0 };
+        }).filter(r => r && compareVersions(r.version, APP_VERSION) <= 0).slice(0, CHANGELOG_LIMIT);
     } catch (err) {
-        console.error('Release notes unavailable:', err.message);
+        console.error('Changelog unavailable:', err.message);
         return [];
     }
 });
@@ -329,7 +337,7 @@ function buildMenu() {
                 { label: '🐙 GitHub Repository', click: () => shell.openExternal(LINKS.repo) },
                 { label: '🐞 Report a Bug', click: () => shell.openExternal(LINKS.issues) },
                 { label: '⬇️ Check for Updates', click: () => checkForUpdates() },
-                { label: '🎁 What\'s New', click: () => send('open-whats-new') },
+                { label: '📜 Changelog', click: openChangelog },
                 { label: '👨‍💻 xXSalamanderXx on GitHub', click: () => shell.openExternal(LINKS.profile) },
                 { type: 'separator' },
                 {
