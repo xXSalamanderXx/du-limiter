@@ -15,7 +15,7 @@ let lastNetworkStats = { rx: 0, tx: 0, timestamp: 0 };
 let pendingUfwCommands = [];
 let ufwRulesCount = 0;
 let currentUfwRuleIds = [];
-let ufwState = { loaded: false, active: false, incoming: null, rules: [] };
+let ufwState = { loaded: false, active: false, incoming: null, outgoing: null, logging: null, rules: [] };
 let pendingQuick = {}; // cards changed while auto-save is off: { ssh: 'allow' }
 
 const $ = (id) => document.getElementById(id);
@@ -53,7 +53,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.fontSize = FONT_SIZES[currentSettings.fontSize] || '16px';
 
         setupSettingsModal(); setupSupportModal(); setupTabs(); setupLinks(); setupConfirmModal();
-        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen(); setupInfoPopup();
+        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen(); setupInfoPopup(); setupFullWindow(); setupFirewallLog();
         window.api.onConfigImported(() => location.reload());
         window.api.onCloseBehaviorChanged((value) => {
             currentSettings.closeBehavior = value;
@@ -222,14 +222,33 @@ async function saveGlobal() {
     }
 }
 
-const checkIcon = `<svg class="w-8 h-8 inline-block ml-1.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>`;
-const crossIcon = `<svg class="w-8 h-8 inline-block ml-1.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>`;
+const POLICY_WORDS = {
+    allow: { word: 'ALLOWED', color: '--c-green', in: 'Any device can connect unless a rule blocks it', out: 'Programs can connect unless a rule blocks them' },
+    deny: { word: 'BLOCKED', color: '--c-red', in: 'Other devices cannot connect unless a rule allows it', out: 'Programs cannot connect unless a rule allows it' },
+    reject: { word: 'REJECTED', color: '--c-red', in: 'Other devices are refused unless a rule allows it', out: 'Programs are refused unless a rule allows it' }
+};
 
-function updateDefaultIcon(id, val) {
-    const el = $(id);
-    if (!el) return;
-    el.innerHTML = val === 'allow' ? checkIcon : crossIcon;
-    el.className = val === 'allow' ? 'text-[var(--c-green)] ml-1 flex items-center justify-center' : 'text-[var(--c-red)] ml-1 flex items-center justify-center';
+/** The "Current Firewall State" box: always what UFW reported, never what the dropdowns show. */
+function renderFirewallState() {
+    const { loaded, active, incoming, outgoing } = ufwState;
+    const row = (label, word, color, text) => `<div class="flex items-baseline"><dt class="w-20 flex-shrink-0 font-bold text-thememuted">${label}:</dt>
+        <dd><b class="font-extrabold" style="color: var(${color})">${word}</b><span class="block text-xs font-semibold text-thememuted">${text}</span></dd></div>`;
+    const policy = (label, value, dir) => {
+        const p = POLICY_WORDS[value];
+        if (!p) return row(label, 'UNKNOWN', '--text-muted', 'Could not be read');
+        return active ? row(label, p.word, p.color, p[dir]) : row(label, 'NOT FILTERED', '--c-amber', `Will be ${p.word.toLowerCase()} once the firewall is on`);
+    };
+    $('fwStateList').innerHTML = !loaded
+        ? row('Firewall', 'NOT LOADED', '--text-muted', "Press 'Authenticate &amp; Refresh' below")
+        : row('Firewall', active ? 'ON' : 'OFF', active ? '--c-green' : '--c-amber', active ? 'Your rules are being enforced' : 'No rules are being enforced')
+            + policy('Incoming', incoming, 'in') + policy('Outgoing', outgoing, 'out');
+    updateDefaultsHint();
+}
+
+function updateDefaultsHint() {
+    const { incoming, outgoing } = ufwState;
+    const changed = incoming && outgoing && ($('ufwDefaultIn').value !== incoming || $('ufwDefaultOut').value !== outgoing);
+    $('defaultsHint').textContent = changed ? 'Not applied yet' : '';
 }
 
 function setUfwStatusUi(active) {
@@ -248,24 +267,27 @@ async function loadUfwRules() {
 
     const stdout = res.stdout;
     const tbody = $('ufwRulesList');
-    const [numbered = '', verbose = ''] = stdout.split('---SPLIT---');
+    const [numbered = '', verbose = '', defaults = ''] = stdout.split('---SPLIT---');
 
     const isInactive = stdout.includes('Status: inactive');
     setUfwStatusUi(!isInactive);
 
+    // /etc/default/ufw also has the defaults while the firewall is off; `ufw status` does not.
+    const policy = (key) => ({ DROP: 'deny', ACCEPT: 'allow', REJECT: 'reject' }[(defaults.match(new RegExp(`^DEFAULT_${key}_POLICY="?(\\w+)`, 'm')) || [])[1]] || null);
     const defaultMatch = verbose.match(/Default:\s+(allow|deny|reject)\s+\(incoming\),\s+(allow|deny|reject)\s+\(outgoing\)/);
-    if (defaultMatch) {
-        $('ufwDefaultIn').value = defaultMatch[1];
-        $('ufwDefaultOut').value = defaultMatch[2];
-        updateDefaultIcon('iconDefaultIn', defaultMatch[1]);
-        updateDefaultIcon('iconDefaultOut', defaultMatch[2]);
-    }
+    const incoming = defaultMatch ? defaultMatch[1] : policy('INPUT');
+    const outgoing = defaultMatch ? defaultMatch[2] : policy('OUTPUT');
+    if (incoming) $('ufwDefaultIn').value = incoming;
+    if (outgoing) $('ufwDefaultOut').value = outgoing;
+    const logMatch = verbose.match(/Logging:\s+(off|on \((\w+)\))/);
+    ufwState = { loaded: true, active: !isInactive, incoming, outgoing, logging: logMatch ? logMatch[2] || 'off' : null, rules: [] };
+    renderFirewallState();
+    renderLogNotice();
 
     if (isInactive) {
         tbody.innerHTML = '<tr><td colspan="5" class="text-center py-10 text-thememuted font-bold italic">Firewall is Inactive. Enable it to view rules.</td></tr>';
         currentUfwRuleIds = [];
         ufwRulesCount = 0;
-        ufwState = { ...ufwState, loaded: true, active: false, rules: [] };
         renderQuickCards();
         updateDashboardStats();
         return;
@@ -306,7 +328,7 @@ async function loadUfwRules() {
 
     tbody.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="5" class="text-center py-10 text-thememuted font-bold italic">No rules configured.</td></tr>';
 
-    ufwState = { loaded: true, active: true, incoming: defaultMatch ? defaultMatch[1] : null, rules: parsedRules };
+    ufwState.rules = parsedRules;
     renderQuickCards();
 
     ufwRulesCount = currentUfwRuleIds.length;
@@ -323,7 +345,7 @@ function deleteUfwRule(id) {
 const SVG = (cls, d) => `<svg class="${cls}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${d}"></path></svg>`;
 
 function buildQuickCards() {
-    $('quickRules').innerHTML = FIREWALL_SERVICES.map(svc => `
+    const cardHtml = (svc) => `
         <div class="bg-themecard px-3.5 py-3 rounded-xl border border-themeborder flex items-center justify-between gap-2 shadow-md" data-service="${svc.id}">
             <div class="min-w-0">
                 <div class="flex items-center font-extrabold text-themetext text-sm">
@@ -337,7 +359,16 @@ function buildQuickCards() {
                 <button class="choice allow" data-quick-type="${svc.id}" data-quick-action="allow"></button>
                 <button class="choice deny" data-quick-type="${svc.id}" data-quick-action="deny"></button>
             </div>
-        </div>`).join('');
+        </div>`;
+    $('quickRulesMain').innerHTML = FIREWALL_SERVICES.filter(s => !s.more).map(cardHtml).join('');
+    $('quickRulesMore').innerHTML = FIREWALL_SERVICES.filter(s => s.more).map(cardHtml).join('');
+    $('quickMoreBtn').addEventListener('click', () => {
+        const open = $('quickRulesMore').classList.toggle('hidden') === false;
+        $('quickMoreBtn').setAttribute('aria-expanded', String(open));
+        $('quickMoreText').textContent = open ? 'Show less' : 'Show more';
+        $('quickMoreBtn').querySelector('svg').classList.toggle('rotate-180', open);
+        closeInfo();
+    });
     renderQuickCards();
 }
 
@@ -346,10 +377,10 @@ const parsePorts = (text) => text.split(',').map(p => { const [lo, hi = lo] = p.
 /** Split the "To" column, e.g. "192.168.1.5 80,443/tcp on eth0 (v6)" or "OpenSSH". */
 function parseTarget(to) {
     let text = to.replace(/\s*\(v6\)/, '').trim();
-    const limitedToIface = / on \S+$/.test(text);
+    const iface = (text.match(/ on (\S+)$/) || [])[1] || null;
     text = text.replace(/ on \S+$/, '');
     const m = text.match(/^(?:(\S+) )?(\d+(?::\d+)?(?:,\d+(?::\d+)?)*)(?:\/(tcp|udp))?$/);
-    return { text, limited: limitedToIface || !!(m && m[1] && m[1] !== 'Anywhere'), ports: m ? parsePorts(m[2]) : null, proto: m ? m[3] || null : null };
+    return { text, iface, limited: !!iface || !!(m && m[1] && m[1] !== 'Anywhere'), ports: m ? parsePorts(m[2]) : null, proto: m ? m[3] || null : null };
 }
 
 /** What the current rules say about a card: state is 'allow', 'deny', 'mixed' or 'none'. */
@@ -364,6 +395,8 @@ function serviceState(svc) {
     if (svc.id === 'lan') {
         groups = LAN_SUBNETS.map(sub => inbound.filter(r => !r.target.limited
             && ((r.target.text === 'Anywhere' && r.from === sub) || (r.target.text === sub && r.from === 'Anywhere'))));
+    } else if (svc.iface) {
+        groups = [inbound.filter(r => r.target.iface === svc.iface && r.target.text === 'Anywhere' && r.from === 'Anywhere')];
     } else {
         groups = (svc.checks || svc.specs).flatMap(([ports, proto]) => parsePorts(ports).map(([lo, hi]) => inbound.filter(r => {
             const t = r.target;
@@ -392,6 +425,7 @@ function renderQuickCards() {
         else if (state === 'none' && svc.id !== 'lan' && lanAllowed) status = 'Not set, LAN rule allows it';
         else if (state === 'none') status = `Not set, default: ${ufwState.incoming ? ufwState.incoming[0].toUpperCase() + ufwState.incoming.slice(1) : 'unknown'}`;
         else if (svc.id === 'lan') status = state === 'allow' ? 'All local devices can connect' : 'Local devices are blocked';
+        else if (svc.iface) status = state === 'allow' ? 'Containers can connect' : 'Containers are blocked';
         else status = `${state === 'allow' ? 'Open to' : 'Blocked for'} ${{ any: 'everyone', lan: 'local network', some: 'some addresses' }[scope]}`;
         const statusEl = card.querySelector('[data-status]');
         statusEl.textContent = status;
@@ -423,6 +457,10 @@ function quickRuleCommands(svc, action) {
         return cmds;
     }
     const opposite = action === 'allow' ? ['deny', 'reject'] : ['allow', 'limit'];
+    if (svc.iface) {
+        for (const old of opposite) remove(`${old} in on ${svc.iface}`);
+        return [...cmds, `ufw ${action} in on ${svc.iface}`];
+    }
     for (const alias of svc.aliases || []) remove(`${opposite[0]} ${alias}`);
     for (const [ports, proto] of svc.specs) {
         for (const old of opposite) remove(`${old} ${ports}/${proto}`);
@@ -447,6 +485,9 @@ const IPV6_CIDR_RE = /^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*(\/(\d|[1-9]\d|1[01]\d|12[0-8
 const PORT_RE = /^\d{1,5}(:\d{1,5})?(,\d{1,5}(:\d{1,5})?)*$/;
 
 function setupFirewallModule() {
+    renderFirewallState();
+    $('ufwDefaultIn').addEventListener('change', updateDefaultsHint);
+    $('ufwDefaultOut').addEventListener('change', updateDefaultsHint);
     $('ufwRefreshRulesBtn').addEventListener('click', () => withLoading('Authenticating & Fetching Firewall State...', loadUfwRules));
 
     $('ufwRulesList').addEventListener('click', (e) => {
@@ -523,6 +564,127 @@ function setupFirewallModule() {
     });
 }
 
+// ------------- FULL WINDOW RULES -------------
+function setFullWindow(on) {
+    closeInfo();
+    document.body.classList.toggle('fw-full', on);
+}
+
+function setupFullWindow() {
+    $('fwExpandBtn').addEventListener('click', () => setFullWindow(true));
+    $('fwBackBtn').addEventListener('click', () => setFullWindow(false));
+    // Capture phase: runs before the popup/dialog handlers, so Esc closes only the topmost thing.
+    window.addEventListener('keydown', (e) => {
+        const modalOpen = ['settingsModal', 'supportModal', 'depsModal'].some(id => !$(id).classList.contains('hidden'));
+        if (e.key !== 'Escape' || infoAnchor || confirmState || modalOpen || e.target.tagName === 'SELECT') return;
+        if (!$('fwLogView').classList.contains('hidden')) closeFirewallLog();
+        else setFullWindow(false);
+    }, true);
+}
+
+// ------------- LIVE FIREWALL LOG -------------
+const LOG_LIMIT = 500;
+const PROTO_NAMES = { 1: 'ICMP', 2: 'IGMP', 58: 'ICMPv6' };
+let logEntries = []; // newest first
+let logPaused = false;
+let logFrozen = []; // what is on screen while paused
+let logUnseen = 0;
+let logSession = 0;
+
+/** Parse e.g. "2026-12-22T14:00:01+0100 host kernel: [UFW BLOCK] IN=eth0 OUT= SRC=... DST=... PROTO=TCP SPT=1 DPT=2" */
+function parseLogLine(line) {
+    const m = line.match(/\[UFW ([A-Z ]+)\]\s*(.*)$/);
+    if (!m) return null;
+    const field = (key) => (m[2].match(new RegExp(`(?:^|\\s)${key}=(\\S*)`)) || [])[1] || '';
+    const iso = line.match(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)/);
+    const [inIf, outIf] = [field('IN'), field('OUT')];
+    const proto = field('PROTO');
+    return {
+        date: iso ? iso[1] : '', time: iso ? iso[2] : line.slice(0, 15), action: m[1],
+        dir: inIf && outIf ? 'Forwarded' : outIf ? 'Outgoing' : 'Incoming',
+        from: field('SRC'), to: field('DST'), port: field('DPT'), proto: PROTO_NAMES[proto] || proto,
+        iface: inIf && outIf ? `${inIf} → ${outIf}` : inIf || outIf
+    };
+}
+
+function renderFirewallLog() {
+    const status = $('fwLogStatus');
+    if (logPaused) status.textContent = `Paused${logUnseen ? ` (${logUnseen} new)` : ''}`;
+    const query = $('fwLogSearch').value.trim().toLowerCase();
+    const kind = $('fwLogFilter').value;
+    const rows = (logPaused ? logFrozen : logEntries).filter(e => (kind === 'all' || e.action.includes(kind))
+        && (!query || [e.time, e.action, e.dir, e.from, e.to, e.port, e.proto, e.iface].join(' ').toLowerCase().includes(query)));
+    const color = (a) => (a.includes('BLOCK') ? '--c-red' : a.includes('ALLOW') ? '--c-green' : '--c-amber');
+    const cell = (v, cls = '') => `<td class="px-5 py-2 ${cls}">${escapeHtml(v || '-')}</td>`;
+    $('fwLogRows').innerHTML = rows.length
+        ? rows.map(e => `<tr title="${escapeHtml(e.date)}">${cell(e.time, 'font-mono text-thememuted')}<td class="px-5 py-2 font-extrabold" style="color: var(${color(e.action)})">${escapeHtml(e.action)}</td>${cell(e.dir, 'font-bold')}${cell(e.from, 'font-mono')}${cell(e.to, 'font-mono')}${cell(e.port, 'font-mono font-bold')}${cell(e.proto)}${cell(e.iface, 'font-mono text-thememuted')}</tr>`).join('')
+        : `<tr><td colspan="8" class="text-center py-10 text-thememuted font-bold italic">${logEntries.length ? 'Nothing matches your search.' : 'Waiting for firewall activity...'}</td></tr>`;
+}
+
+function setLogLive(text) {
+    $('fwLogStatus').innerHTML = `<span class="live-dot rounded-full h-3 w-3 mr-2 animate-pulse"></span>${text}`;
+}
+
+function renderLogNotice() {
+    const { loaded, active, logging } = ufwState;
+    const text = !loaded ? '' : !active ? 'The firewall is off, so nothing new is logged. Turn it on in the Firewall tab.'
+        : logging === 'off' ? 'UFW logging is off. Set "How much UFW logs" to Low to see activity here.' : '';
+    $('fwLogNotice').textContent = text;
+    $('fwLogNotice').classList.toggle('hidden', !text);
+    $('fwLogLevel').value = logging || '';
+}
+
+function setLogPaused(paused) {
+    logPaused = paused;
+    logFrozen = logEntries;
+    logUnseen = 0;
+    $('fwLogPauseBtn').textContent = paused ? 'Resume' : 'Pause';
+    if (!paused) setLogLive('Live');
+    renderFirewallLog();
+}
+
+async function openFirewallLog() {
+    closeInfo();
+    const session = ++logSession;
+    logEntries = [];
+    $('fwLogView').classList.replace('hidden', 'flex');
+    setLogPaused(false);
+    renderLogNotice();
+    $('fwLogStatus').textContent = 'Waiting for password...';
+    const res = await window.api.startFirewallLog();
+    if (session !== logSession) return; // closed or reopened meanwhile
+    if (!res.success) { closeFirewallLog(); showToast('Could not open the log', res.stderr, true); return; }
+    if (!logPaused) setLogLive('Live');
+}
+
+function closeFirewallLog() {
+    logSession++;
+    closeInfo();
+    window.api.stopFirewallLog();
+    $('fwLogView').classList.replace('flex', 'hidden');
+}
+
+function setupFirewallLog() {
+    $('fwLogsBtn').addEventListener('click', openFirewallLog);
+    $('fwLogBackBtn').addEventListener('click', closeFirewallLog);
+    $('fwLogPauseBtn').addEventListener('click', () => setLogPaused(!logPaused));
+    $('fwLogClearBtn').addEventListener('click', () => { logEntries = []; logFrozen = []; logUnseen = 0; renderFirewallLog(); });
+    $('fwLogSearch').addEventListener('input', renderFirewallLog);
+    $('fwLogFilter').addEventListener('change', renderFirewallLog);
+    $('fwLogLevel').addEventListener('change', async (e) => {
+        const level = e.target.value;
+        const ok = await queueOrExecuteUfw([`ufw logging ${level}`], `Firewall logging: ${level}`);
+        if (!ok) renderLogNotice(); // show the real level again
+    });
+    window.api.onFirewallLog((lines) => {
+        const entries = lines.map(parseLogLine).filter(Boolean);
+        logEntries = [...entries.reverse(), ...logEntries].slice(0, LOG_LIMIT);
+        if (logPaused) logUnseen += entries.length;
+        renderFirewallLog();
+    });
+    window.api.onFirewallLogEnded(() => { $('fwLogStatus').textContent = 'Stopped'; });
+}
+
 // ------------- INFO POPUP -------------
 let infoAnchor = null;
 
@@ -557,11 +719,13 @@ function openInfo(btn) {
     infoAnchor = btn;
     btn.classList.add('open');
     $('infoTitle').textContent = info.title;
-    const part = (label, color, text) => (text ? `<p><b style="color: var(${color})">${label}</b><br>${escapeHtml(text)}</p>` : '');
+    const part = (label, color, text) => (text ? `<p class="whitespace-pre-line"><b style="color: var(${color})">${label}</b>\n${escapeHtml(text)}</p>` : '');
     $('infoBody').innerHTML = `<p class="whitespace-pre-line">${escapeHtml(info.about)}</p>`
+        + (info.extra ? `<p class="whitespace-pre-line"><b style="color: var(--c-blue)">${escapeHtml(info.extra[0])}</b>\n${escapeHtml(info.extra[1])}</p>` : '')
         + part('✓ Allow it if', '--c-green', info.allow)
         + part('✗ Block it if', '--c-red', info.block)
         + part('★ Recommended', '--c-amber', info.tip)
+        + part('Good to know', '--c-amber', info.note)
         + part('Example', '--c-blue', info.example)
         + (info.ports ? `<p class="text-xs text-thememuted">Ports: ${escapeHtml(info.ports)}</p>` : '');
     $('infoPopup').classList.replace('hidden', 'flex');
@@ -938,6 +1102,7 @@ async function reapplyAll() {
     showToast('Re-Applying...', `Enforcing ${jobs.length} rule(s).`);
     try {
         await window.api.applyLimits(jobs);
+        autoSave(); // numbers edited while a limiter was on
         showToast('Success', 'All limits re-applied.');
     } catch (err) {
         showToast('Some rules failed', String(err), true);

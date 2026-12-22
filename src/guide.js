@@ -8,6 +8,8 @@ const LAN_SUBNETS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
 // checks:  port/protocol pairs that must all be covered for the card to show "Allowed"/"Blocked"
 //          (defaults to every port in `specs`)
 // scope:   'lan' = Allow only opens the ports to private home/office addresses, 'any' = to everyone
+// iface:   match a network adapter instead of ports
+// more:    only shown after pressing "Show more"
 // aliases: UFW application profiles that mean the same thing
 const FIREWALL_SERVICES = [
     { id: 'lan', name: 'Local Network (LAN)', color: '--c-blue', icon: 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9' },
@@ -18,8 +20,8 @@ const FIREWALL_SERVICES = [
         icon: 'M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z' },
     { id: 'media', name: 'Plex / Jellyfin', color: '--c-green', scope: 'lan', specs: [['8096,32400', 'tcp'], ['7359', 'udp']],
         icon: 'M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z M21 12a9 9 0 11-18 0 9 9 0 0118 0z' },
-    { id: 'phone', name: 'Phone (KDE Connect)', color: '--c-blue', scope: 'lan', specs: [['1714:1764', 'tcp'], ['1714:1764', 'udp']],
-        icon: 'M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z' },
+    { id: 'docker', name: 'Docker Bridge', color: '--c-blue', iface: 'docker0',
+        icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4' },
     { id: 'desktop', name: 'Remote Desktop', color: '--c-purple', scope: 'lan', specs: [['3389,5900', 'tcp']],
         icon: 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z' },
     { id: 'printer', name: 'Printer Sharing', color: '--c-amber', scope: 'lan', aliases: ['CUPS'], specs: [['631', 'tcp']],
@@ -27,10 +29,12 @@ const FIREWALL_SERVICES = [
     { id: 'steam', name: 'Steam Remote Play', color: '--c-green', scope: 'lan', specs: [['27036,27037', 'tcp'], ['27031:27036', 'udp']],
         icon: 'M7 8v4m-2-2h4m6-1h.01M18 11h.01M6 5h12a4 4 0 014 4v5a4 4 0 01-7 2.6L14 15h-4l-1 1.6A4 4 0 012 14V9a4 4 0 014-4z' },
     { id: 'web', name: 'Web Server', color: '--c-blue', scope: 'any', specs: [['80,443', 'tcp']],
-        icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01' }
+        icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01' },
+    { id: 'phone', name: 'Phone (KDE Connect)', color: '--c-blue', more: true, scope: 'lan', specs: [['1714:1764', 'tcp'], ['1714:1764', 'udp']],
+        icon: 'M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z' }
 ];
 
-// Each entry: title, about, then optional allow / block / tip / example / ports sections.
+// Each entry: title, about, then optional extra ([heading, text]) / allow / block / tip / note / example / ports sections.
 const INFO = {
     'ufw-status': {
         title: 'Firewall On / Off',
@@ -86,6 +90,14 @@ const INFO = {
         tip: 'Allow at home if you use it. Devices still need to be paired before they can do anything.',
         ports: '1714 to 1764 TCP and UDP'
     },
+    'svc-docker': {
+        title: 'Docker Bridge (docker0)',
+        about: 'Lets Docker containers connect to programs running directly on this computer, for example a container using a database or web app on the host through host.docker.internal.',
+        allow: 'A container needs to reach something on this computer and the connection times out.',
+        block: 'You do not use Docker, or your containers only need the internet or each other. Neither needs this.',
+        tip: 'Allow only if a container needs it. This card covers the default network (docker0). Docker Compose projects usually get their own "br-..." adapter: pick it under Custom Rule, or allow the whole LAN card.\n\nImportant: ports published with "docker run -p" normally bypass UFW, so Block does not close them. To keep one private, publish it as 127.0.0.1:8080:80.',
+        ports: 'All ports, only from the docker0 adapter'
+    },
     'svc-desktop': {
         title: 'Remote Desktop (RDP / VNC)',
         about: 'Lets another device see and control the screen, mouse and keyboard of this computer.',
@@ -134,9 +146,21 @@ const INFO = {
         tip: 'Pick the one you use for the internet. If the graph stays at zero while you download something, try another one.'
     },
     'limits': {
-        title: 'Speed Limits & Blocking',
-        about: '1. Type a download (DL) and/or upload (UL) limit and choose KB/s or MB/s. An empty box means unlimited.\n2. Turn on the Limiter switch to apply it.\n\nBlock cuts that program off from the internet and your network completely until you press Unblock.',
-        tip: 'Limits and blocks are cleared when the computer restarts and belong to one running program (PID). Re-Apply sets them again for programs that are still running. 1 MB/s is about 8 Mbit/s on a speed test.'
+        title: 'Speed Limits, Blocking & Re-Apply',
+        about: '1. Type a download (DL) and/or upload (UL) limit and choose KB/s or MB/s. An empty box means unlimited.\n2. Turn on the Limiter switch. The limit works straight away.\n\nBlock cuts that program off from the internet and your network until you press Unblock.\n\nRefresh only updates the list of running programs.',
+        extra: ['What does Re-Apply do?', 'It manually sends every active limit and block to the system again. You do not need it after turning on a switch. Use it when:\n• you changed the numbers while the limiter was already on (they are not used until you press it)\n• you picked a different network adapter and want the limits moved to it\n• a limit stopped working, for example after Wi-Fi or a VPN reconnected'],
+        note: 'Limits belong to one running program (PID). After you restart that program or the computer, set its limit again. 1 MB/s is about 8 Mbit/s on a speed test.'
+    },
+    'fw-state': {
+        title: 'Current Firewall State',
+        about: 'What your firewall is really doing right now, read from the system. The boxes next to it are for changing it; this one only changes once a change has been applied.\n\nIncoming and Outgoing describe what happens when no rule matches. The Allow/Block cards and custom rules are exceptions to them.',
+        tip: 'Firewall ON, Incoming BLOCKED, Outgoing ALLOWED.'
+    },
+    'fw-logs': {
+        title: 'Live Firewall Log',
+        about: 'Connections the firewall reports, newest first, as they happen. It is useful for finding out why an app cannot connect: start it, then look for its port or address here.\n\nSeeing blocked entries is normal. Routers, TVs and phones constantly announce themselves on the network.\n\nPause freezes the list. Clear only empties this view, not the system log. Logging stops being read when you go back.',
+        extra: ['Why is something missing?', 'With Low, UFW logs connections stopped by the default behaviour, but not those stopped by your own Block rules. It also limits repeated messages. Medium and High add allowed connections and more detail.'],
+        tip: 'Keep it on Low. Higher levels write a lot to your disk, so switch back when you are done.'
     },
     'auto-save': {
         title: 'Auto-Save State',

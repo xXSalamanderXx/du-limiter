@@ -7,6 +7,7 @@ const fs = require('fs');
 const { execFile } = require('child_process');
 const { version: APP_VERSION } = require('../package.json');
 const deps = require('./deps');
+const fwlog = require('./fwlog');
 
 const LINKS = {
     repo: 'https://github.com/xXSalamanderXx/du-limiter',
@@ -85,7 +86,8 @@ function createWindow() {
     mainWindow.once('ready-to-show', showWindow);
     // Never leave the user with an invisible/blank window if the first paint is slow.
     const showFallback = setTimeout(showWindow, 2500);
-    mainWindow.on('closed', () => { clearTimeout(showFallback); mainWindow = null; });
+    mainWindow.webContents.on('did-start-loading', () => fwlog.stop()); // page reload
+    mainWindow.on('closed', () => { fwlog.stop(); clearTimeout(showFallback); mainWindow = null; });
     mainWindow.on('close', onWindowClose);
 
     // Recover from a failed load or a crashed renderer instead of staying blank.
@@ -131,6 +133,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => { isQuitting = true; });
+app.on('will-quit', () => fwlog.stop());
 app.on('window-all-closed', () => app.quit());
 
 function quitApp() {
@@ -472,7 +475,16 @@ ipcMain.handle('run-ufw', async (_e, commands) => {
     return runUfwCommands(commands);
 });
 
-ipcMain.handle('ufw-status', () => runAsRoot(`export PATH=${SAFE_PATH}\nufw status numbered && echo '---SPLIT---' && ufw status verbose\n`));
+ipcMain.handle('ufw-status', () => runAsRoot(`export PATH=${SAFE_PATH}\nufw status numbered && echo '---SPLIT---' && ufw status verbose || exit 1
+echo '---SPLIT---'; grep -E '^DEFAULT_(INPUT|OUTPUT)_POLICY=' /etc/default/ufw || true
+`));
+
+ipcMain.handle('start-fw-log', async (e) => {
+    const send = (channel, data) => { if (!e.sender.isDestroyed()) e.sender.send(channel, data); };
+    const res = await fwlog.start((lines) => send('fw-log', lines), () => send('fw-log-ended'));
+    return res.ready ? { success: true } : { success: false, stderr: friendlyError(res.code, res.stderr) };
+});
+ipcMain.handle('stop-fw-log', () => fwlog.stop());
 
 async function runUfwCommands(commands) {
     const script = `export PATH=${SAFE_PATH}\nstatus=0\n${commands.map(c => (c.endsWith('|| true') ? c : `${c} || status=1`)).join('\n')}\nexit $status\n`;

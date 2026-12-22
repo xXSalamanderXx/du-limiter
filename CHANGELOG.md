@@ -5,6 +5,43 @@ as the release notes.
 
 ## [Unreleased]
 
+### ✨ Highlights
+
+- 📜 **Live firewall log**: watch what your firewall blocks and allows, as it happens.
+- 🖥️ **Full Window** view for custom rules and the rules list.
+- 🐳 **Docker Bridge** card.
+- 🧭 **Current Firewall State** now says in plain words what the firewall is doing.
+
+### 🆕 New
+
+#### Live firewall log
+- **System Firewall → Live Logs** shows time, result, direction, addresses, port, protocol and adapter, newest first.
+- Search, show only blocked or allowed connections, **Pause** and **Clear**.
+- Choose how much UFW logs (Off to Full) from the same screen.
+- Asks for your password once when opened, and stops reading the log when you go back.
+
+#### Full Window rules
+- **Full Window** in the Custom Rule box fills the whole window with the rule builder and rules list.
+  Return with **Back to Firewall** or Esc.
+
+#### Docker Bridge card
+- Allow or block containers on Docker's default network (`docker0`) from reaching programs on this computer.
+- Ports published with `docker run -p` normally bypass UFW; the card's **i** button explains how to keep them private.
+
+### 🎨 Improved
+
+- **Current Firewall State** has its own box: Firewall ON/OFF, Incoming and Outgoing, each explained in words.
+  The confusing tick and cross are gone. It also shows the defaults while the firewall is off.
+- *Apply Defaults* is now just **Apply**, with a *Not applied yet* reminder when you change a dropdown.
+- **Show more** button for extra firewall cards. KDE Connect moved there so the grid stays tidy.
+- The **i** button on the Process Limits page moved next to **Refresh** and now explains what **Re-Apply** is for:
+  use it after changing the numbers while a limiter is on, after switching adapter, or if a limit stopped working.
+
+### 🐞 Fixed
+
+- Numbers edited while a limiter was on are now saved when you press **Re-Apply**.
+- The README wrongly said Re-Apply restores limits after a reboot. Programs get new IDs then, so limits must be set again.
+
 ## [1.2.0] - 2026-12-22
 
 ### ✨ Highlights

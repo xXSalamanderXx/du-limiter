@@ -87,3 +87,8 @@ a.ext-link:hover { color: var(--primary-hover); }
 .choice.selected { filter: none; font-weight: 800; cursor: default; }
 .choice.selected.allow { background-color: var(--c-green); border-color: var(--c-green); color: var(--c-green-text); }
 .choice.selected.deny { background-color: var(--c-red); border-color: var(--c-red); color: var(--c-red-text); }
+
+/* "Full Window" mode of the custom rules: the header and the other firewall boxes step aside. */
+.full-only { display: none; }
+body.fw-full .full-only { display: flex; }
+body.fw-full > header, body.fw-full .normal-only { display: none; }

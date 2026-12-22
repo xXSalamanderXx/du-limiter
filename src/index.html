@@ -99,9 +99,10 @@
                 </div>
             </div>
             
-            <div class="flex space-x-3">
+            <div class="flex items-center space-x-3">
+                <button type="button" class="info-btn " data-info="limits" aria-label="More information" title="More information">i</button>
                 <button id="refreshBtn" class="bg-themecard hover:bg-themebg text-themetext border border-themeborder font-bold py-2.5 px-5 rounded-xl transition flex items-center space-x-2 text-sm shadow-sm"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg><span>Refresh</span></button>
-                <button id="reapplyBtn" class="font-bold py-2.5 px-5 rounded-xl transition flex items-center space-x-2 text-sm shadow-md" style="background-color: var(--c-blue); color: var(--c-blue-text);"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg><span>Re-Apply</span></button>
+                <button id="reapplyBtn" title="Apply all limits and blocks again, using the numbers and adapter shown now" class="font-bold py-2.5 px-5 rounded-xl transition flex items-center space-x-2 text-sm shadow-md" style="background-color: var(--c-blue); color: var(--c-blue-text);"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg><span>Re-Apply</span></button>
                 <button id="resetAllBtn" class="font-bold py-2.5 px-5 rounded-xl shadow-md transition flex items-center space-x-2 text-sm" style="background-color: var(--c-reset); color: var(--c-reset-text);"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg><span>Reset All Limits</span></button>
                 <button id="saveGlobalBtn" class="hidden bg-themeprimary hover:bg-themehover font-bold py-2.5 px-5 rounded-xl shadow-md transition flex items-center space-x-2 text-sm" style="color: var(--primary-text);"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path></svg><span>Save Config</span></button>
             </div>
@@ -114,7 +115,7 @@
                         <tr>
                             <th scope="col" class="px-5 py-4 font-extrabold cursor-pointer hover:bg-black/5 transition select-none bg-themecard" data-sort="name"><div class="flex items-center space-x-1"><span>Process Name</span><svg class="w-4 h-4 sort-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg></div></th>
                             <th scope="col" class="px-5 py-4 font-extrabold cursor-pointer hover:bg-black/5 transition select-none bg-themecard" data-sort="pid"><div class="flex items-center space-x-1"><span>PID</span><svg class="w-4 h-4 sort-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg></div></th>
-                            <th scope="col" class="px-5 py-4 font-extrabold bg-themecard"><div class="flex items-center"><span>Configured Speed Limits</span><button type="button" class="info-btn ml-2" data-info="limits" aria-label="More information" title="More information">i</button></div></th>
+                            <th scope="col" class="px-5 py-4 font-extrabold bg-themecard">Configured Speed Limits</th>
                             <th scope="col" class="px-5 py-4 font-extrabold cursor-pointer hover:bg-black/5 transition select-none text-center bg-themecard" data-sort="enabled"><div class="flex items-center justify-center space-x-1"><span>Limiter</span><svg class="w-4 h-4 sort-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg></div></th>
                             <th scope="col" class="px-5 py-4 font-extrabold cursor-pointer hover:bg-black/5 transition select-none text-center bg-themecard" data-sort="blocked"><div class="flex items-center justify-center space-x-1"><span>Connection</span><svg class="w-4 h-4 sort-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg></div></th>
                         </tr>
@@ -144,9 +145,9 @@
         <!-- Scrolls when the window is too small to show everything -->
         <div class="flex-1 min-h-0 flex flex-col p-6 overflow-y-auto">
         <!-- Top Modules -->
-        <div class="flex gap-4 mb-4 flex-shrink-0">
+        <div class="flex flex-wrap gap-4 mb-4 flex-shrink-0 normal-only">
             <!-- Global Status -->
-            <div id="ufwGlobalBox" class="bg-themecard p-5 rounded-xl shadow-md border-[3px] border-[var(--c-amber)] flex-1 flex flex-col justify-center items-center transition-colors duration-300">
+            <div id="ufwGlobalBox" class="bg-themecard p-5 rounded-xl shadow-md border-[3px] border-[var(--c-amber)] flex-[1_1_11rem] flex flex-col justify-center items-center transition-colors duration-300">
                  <span class="font-extrabold text-[10px] uppercase text-thememuted tracking-widest mb-3 flex items-center">Global UFW Status<button type="button" class="info-btn ml-2" data-info="ufw-status" aria-label="More information" title="More information">i</button></span>
                  <label class="relative inline-flex items-center cursor-pointer mb-2">
                     <input type="checkbox" id="ufwGlobalToggle" class="sr-only peer">
@@ -155,20 +156,26 @@
                  <span id="ufwStatusText" class="font-extrabold text-sm text-gray-500">INACTIVE</span>
             </div>
             
+            <!-- What is in force right now (read from UFW, not from the dropdowns) -->
+            <div class="bg-themecard p-5 rounded-xl shadow-md border border-themeborder flex-[1.6_1_19rem] flex flex-col justify-center">
+                <h3 class="font-extrabold text-sm text-themetext mb-3 flex items-center">Current Firewall State:<button type="button" class="info-btn ml-2" data-info="fw-state" aria-label="More information" title="More information">i</button></h3>
+                <dl id="fwStateList" class="space-y-2 text-sm"></dl>
+            </div>
+
             <!-- Default Policies -->
-            <div class="bg-themecard p-5 rounded-xl shadow-md border border-themeborder flex-[2] flex flex-col justify-around items-center relative">
-                 <span class="absolute top-2 left-0 right-0 text-center font-extrabold text-[10px] uppercase text-thememuted tracking-widest">Current Firewall State</span>
-                 <div class="flex w-full justify-around items-center mt-4">
-                     <div class="flex flex-col items-center w-full max-w-[11rem]">
-                         <span class="font-extrabold text-[10px] uppercase text-thememuted tracking-widest mb-2 flex items-center"><svg class="w-4 h-4 mr-1 text-[var(--c-green)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg> Incoming <span id="iconDefaultIn"></span><button type="button" class="info-btn ml-2" data-info="default-in" aria-label="More information" title="More information">i</button></span>
+            <div class="bg-themecard p-5 rounded-xl shadow-md border border-themeborder flex-[2_1_25rem] flex flex-col justify-around items-center relative">
+                 <span class="absolute top-2 left-0 right-0 text-center font-extrabold text-[10px] uppercase text-thememuted tracking-widest">Change Default Behaviour</span>
+                 <div class="flex w-full justify-around items-center gap-3 mt-4">
+                     <div class="flex flex-col items-center w-full max-w-[10rem]">
+                         <span class="font-extrabold text-[10px] uppercase text-thememuted tracking-widest mb-2 flex items-center"><svg class="w-4 h-4 mr-1 text-[var(--c-green)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg> Incoming <button type="button" class="info-btn ml-2" data-info="default-in" aria-label="More information" title="More information">i</button></span>
                          <div class="select-wrap w-full"><select id="ufwDefaultIn" class="bg-themebg border border-themeborder text-themetext font-bold py-2.5 pl-4 rounded-lg outline-none cursor-pointer">
                              <option value="deny">Deny</option><option value="reject">Reject</option><option value="allow">Allow</option>
                          </select></div>
                          <span class="text-xs font-semibold text-thememuted mt-1.5 whitespace-nowrap">Recommended: <b style="color: var(--c-green)">Deny</b></span>
                      </div>
-                     <button id="ufwApplyDefaultsBtn" class="bg-themecard border-[3px] border-themeprimary text-themeprimary hover:bg-themeprimary hover:text-themeptext font-extrabold px-6 py-2.5 rounded-xl shadow-md transition text-sm mt-5">Apply Defaults</button>
-                     <div class="flex flex-col items-center w-full max-w-[11rem]">
-                         <span class="font-extrabold text-[10px] uppercase text-thememuted tracking-widest mb-2 flex items-center"><svg class="w-4 h-4 mr-1 text-[var(--c-blue)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"></path></svg> Outgoing <span id="iconDefaultOut"></span><button type="button" class="info-btn ml-2" data-info="default-out" aria-label="More information" title="More information">i</button></span>
+                     <div class="flex flex-col items-center flex-shrink-0"><button id="ufwApplyDefaultsBtn" class="bg-themecard border-[3px] border-themeprimary text-themeprimary hover:bg-themeprimary hover:text-themeptext font-extrabold px-6 py-2.5 rounded-xl shadow-md transition text-sm">Apply</button><span id="defaultsHint" class="text-xs font-bold mt-1.5 h-4 whitespace-nowrap" style="color: var(--c-amber)"></span></div>
+                     <div class="flex flex-col items-center w-full max-w-[10rem]">
+                         <span class="font-extrabold text-[10px] uppercase text-thememuted tracking-widest mb-2 flex items-center"><svg class="w-4 h-4 mr-1 text-[var(--c-blue)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"></path></svg> Outgoing <button type="button" class="info-btn ml-2" data-info="default-out" aria-label="More information" title="More information">i</button></span>
                          <div class="select-wrap w-full"><select id="ufwDefaultOut" class="bg-themebg border border-themeborder text-themetext font-bold py-2.5 pl-4 rounded-lg outline-none cursor-pointer">
                              <option value="allow">Allow</option><option value="deny">Deny</option><option value="reject">Reject</option>
                          </select></div>
@@ -179,11 +186,27 @@
         </div>
 
         <!-- One-click service cards, built from FIREWALL_SERVICES in guide.js -->
-        <div id="quickRules" class="grid gap-3 mb-4 flex-shrink-0" style="grid-template-columns: repeat(auto-fit, minmax(23rem, 1fr));"></div>
+        <div class="mb-4 flex-shrink-0 normal-only" id="quickRules">
+            <div id="quickRulesMain" class="grid gap-3 " style="grid-template-columns: repeat(auto-fit, minmax(23rem, 1fr));"></div>
+            <div id="quickRulesMore" class="grid gap-3 mt-3 hidden" style="grid-template-columns: repeat(auto-fill, minmax(23rem, 1fr));"></div>
+            <button id="quickMoreBtn" aria-expanded="false" aria-controls="quickRulesMore" class="mt-3 mx-auto flex items-center px-5 py-1.5 rounded-lg border border-themeborder bg-themecard text-themetext hover:text-themeprimary hover:border-themeprimary text-xs font-bold transition shadow-sm">
+                <span id="quickMoreText">Show more</span>
+                <svg class="w-3.5 h-3.5 ml-2 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
+            </button>
+        </div>
         
+        <!-- Only shown while the rules fill the whole window -->
+        <div class="full-only items-center justify-between mb-4 flex-shrink-0">
+            <button id="fwBackBtn" class="bg-themeprimary hover:bg-themehover text-themeptext font-extrabold px-5 py-2.5 rounded-xl shadow-md transition text-sm flex items-center"><svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>Back to Firewall</button>
+            <span class="text-xs font-semibold text-thememuted">Press Esc to go back</span>
+        </div>
+
         <!-- Advanced Rule Builder -->
         <div class="bg-themecard p-4 rounded-xl shadow-md border border-themeborder mb-4 flex flex-wrap gap-3 flex-shrink-0 items-end">
-            <span class="font-extrabold text-themetext text-sm whitespace-nowrap flex items-center w-full"><svg class="w-5 h-5 inline mr-1 text-[var(--c-purple)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg> Custom Rule<button type="button" class="info-btn ml-2" data-info="custom-rule" aria-label="More information" title="More information">i</button></span>
+            <div class="flex items-center justify-between w-full">
+                <span class="font-extrabold text-themetext text-sm whitespace-nowrap flex items-center"><svg class="w-5 h-5 inline mr-1 text-[var(--c-purple)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg> Custom Rule<button type="button" class="info-btn ml-2" data-info="custom-rule" aria-label="More information" title="More information">i</button></span>
+                <button id="fwExpandBtn" class="normal-only bg-themebg flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm !py-1.5" title="Show the custom rule builder and all rules in the whole window"><svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"></path></svg>Full Window</button>
+            </div>
             <label class="field w-28"><span>Action</span>
                 <div class="select-wrap"><select id="advAction" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="allow">Allow</option><option value="deny">Deny</option><option value="reject">Reject</option></select></div>
             </label>
@@ -213,6 +236,7 @@
                     <button id="ufwDeleteAllBtn" class="font-extrabold bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)] px-4 py-2.5 rounded-xl transition shadow-sm text-xs">Delete All Rules</button>
                     <button id="ufwResetBtn" class="font-extrabold bg-themecard border-[3px] border-[var(--c-red)] text-[var(--c-red)] hover:bg-[var(--c-red)] hover:text-[var(--c-red-text)] px-4 py-2.5 rounded-xl transition shadow-sm text-xs">Factory Reset</button>
                     <div class="w-px h-6 bg-themeborder mx-1"></div>
+                    <button id="fwLogsBtn" class="bg-themebg flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm"><span class="live-dot rounded-full h-2 w-2 mr-2"></span>Live Logs</button>
                     <button id="ufwRefreshRulesBtn" class="text-xs font-bold bg-themebg border border-themeborder px-4 py-2.5 rounded-xl text-themetext hover:text-themeprimary transition shadow-sm flex items-center">
                         <svg class="w-3.5 h-3.5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path></svg> Authenticate & Refresh
                     </button>
@@ -237,6 +261,37 @@
         </div>
         </div>
     </main>
+
+    <!-- Live firewall log (whole window) -->
+    <section id="fwLogView" class="fixed inset-0 z-[40] hidden flex-col p-6 bg-themebg">
+        <div class="flex items-center justify-between mb-4 flex-shrink-0">
+            <button id="fwLogBackBtn" class="bg-themeprimary hover:bg-themehover text-themeptext font-extrabold px-5 py-2.5 rounded-xl shadow-md transition text-sm flex items-center"><svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>Back to Firewall</button>
+            <h2 class="text-lg font-extrabold text-themetext flex items-center">Live Firewall Log<button type="button" class="info-btn ml-2" data-info="fw-logs" aria-label="More information" title="More information">i</button></h2>
+            <span id="fwLogStatus" class="text-sm font-bold text-thememuted flex items-center min-w-[10rem] justify-end"></span>
+        </div>
+        <div class="flex flex-wrap items-end gap-3 mb-4 flex-shrink-0">
+            <label class="field flex-1 min-w-[14rem]"><span>Search</span>
+                <input type="text" id="fwLogSearch" placeholder="e.g. 192.168.1.50, 443 or UDP" class="bg-themecard border border-themeborder text-themetext text-sm rounded-lg py-2 px-3 font-bold outline-none focus:ring-2 focus:ring-themeprimary placeholder:text-thememuted">
+            </label>
+            <label class="field w-44"><span>Show</span>
+                <div class="select-wrap"><select id="fwLogFilter" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="all">Everything</option><option value="BLOCK">Blocked only</option><option value="ALLOW">Allowed only</option></select></div>
+            </label>
+            <label class="field w-52"><span>How much UFW logs</span>
+                <div class="select-wrap"><select id="fwLogLevel" class="bg-themebg text-themetext border border-themeborder rounded-lg py-2 pl-3 text-sm font-bold outline-none cursor-pointer"><option value="off">Off</option><option value="low">Low (recommended)</option><option value="medium">Medium</option><option value="high">High</option><option value="full">Full (very noisy)</option></select></div>
+            </label>
+            <button id="fwLogPauseBtn" class="bg-themecard flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm w-24 justify-center">Pause</button>
+            <button id="fwLogClearBtn" class="bg-themecard flex items-center px-4 py-2.5 rounded-xl border border-themeborder text-xs font-bold text-themetext hover:text-themeprimary hover:border-themeprimary transition shadow-sm">Clear</button>
+        </div>
+        <p id="fwLogNotice" class="hidden mb-4 px-4 py-3 rounded-lg text-sm font-bold border border-[var(--c-amber)] text-themetext flex-shrink-0"></p>
+        <div class="flex-1 min-h-0 bg-themecard rounded-xl shadow-lg border border-themeborder overflow-auto">
+            <table class="w-full text-left whitespace-nowrap text-sm">
+                <thead class="text-xs text-thememuted uppercase bg-themecard sticky top-0 border-b border-themeborder z-10 shadow-sm">
+                    <tr><th class="px-5 py-3 font-extrabold">Time</th><th class="px-5 py-3 font-extrabold">Result</th><th class="px-5 py-3 font-extrabold">Direction</th><th class="px-5 py-3 font-extrabold">From</th><th class="px-5 py-3 font-extrabold">To</th><th class="px-5 py-3 font-extrabold">Port</th><th class="px-5 py-3 font-extrabold">Protocol</th><th class="px-5 py-3 font-extrabold">Adapter</th></tr>
+                </thead>
+                <tbody id="fwLogRows" class="divide-y divide-themeborder"></tbody>
+            </table>
+        </div>
+    </section>
 
     <!-- Support Modal -->
     <div id="supportModal" class="fixed inset-0 bg-black/80 z-[110] hidden items-center justify-center opacity-0 transition-opacity duration-300">

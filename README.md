@@ -27,8 +27,9 @@ with one click, and manage your UFW firewall without touching the terminal.
 - **Per-process speed limits**: set download and upload limits (KB/s or MB/s) for any running program.
 - **Per-process blocking**: block all internet access (IPv4 and IPv6) for a program with one click.
 - **UFW firewall manager**: turn the firewall on/off, set default policies, add custom rules, and use
-  one-click **Allow / Block** cards for LAN, SMB file sharing, SSH, Plex/Jellyfin, KDE Connect, remote desktop,
-  printer sharing, Steam Remote Play and web servers.
+  one-click **Allow / Block** cards for LAN, SMB file sharing, SSH, Plex/Jellyfin, Docker, remote desktop,
+  printer sharing, Steam Remote Play, web servers and KDE Connect.
+- **Live firewall log**: watch blocked and allowed connections as they happen, with search and filters.
 - **Built-in help**: click any **i** button for a plain-English explanation and the recommended setting.
 - **Live traffic graph** for the selected network adapter.
 - **System tray**: closing the window can minimise DU Limiter to the system tray (asks once, with a
@@ -65,7 +66,9 @@ sudo apt install ufw iproute2 iptables libfuse2t64   # Debian 13 / Ubuntu 24.04+
 ```
 
 Every change to the system (limits, blocks, firewall rules) asks for your password through `pkexec`.
-Limits and blocks are kernel state, so they are cleared on reboot: press **Re-Apply** after a restart.
+Limits and blocks are kernel state, so they are cleared on reboot, and they belong to one running
+program: set them again after restarting the program or the computer. **Re-Apply** sends all active limits to the
+system again, e.g. after editing the numbers, switching adapter or reconnecting Wi-Fi/VPN.
 
 ## Build it yourself
 
@@ -130,6 +133,7 @@ Firewall commands from the UI are checked against a strict allow-list before the
 src/
   main.js         Electron main process: window, tray, menu, IPC, pkexec calls, export/import
   deps.js         Startup dependency check + per-distro install commands
+  fwlog.js        Live firewall log stream (journalctl / ufw.log through pkexec)
   preload.js      Safe bridge between the UI and the main process
   renderer.js     UI logic (process table, firewall tab, settings)
   themes.js       Colour themes
