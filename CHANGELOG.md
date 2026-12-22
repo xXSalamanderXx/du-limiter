@@ -5,6 +5,8 @@ as the release notes.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-22
+
 ### 🎨 Improved
 
 - **Fix Rules** is shorter: each fix says whether it will change your connections, and what exactly.
@@ -297,7 +299,8 @@ Alongside LAN, SMB and SSH you can now allow or block:
 - 🔗 Links to GitHub, bug reports and releases inside the app.
 - 📦 Automated AppImage builds and releases with GitHub Actions.
 
-[Unreleased]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/xXSalamanderXx/du-limiter/compare/v1.4.0...v1.5.0
