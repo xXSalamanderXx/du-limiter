@@ -1,5 +1,5 @@
 'use strict';
-/* global THEMES, applyTheme */  // provided by themes.js
+/* global THEMES, applyTheme, INFO, FIREWALL_SERVICES, LAN_SUBNETS */  // provided by themes.js and guide.js
 
 const FONT_SIZES = { 'tiny': '12px', 'small': '14px', 'medium': '16px', 'large': '18px', 'massive': '22px' };
 const GRAPH_POINTS = 50;
@@ -15,6 +15,8 @@ let lastNetworkStats = { rx: 0, tx: 0, timestamp: 0 };
 let pendingUfwCommands = [];
 let ufwRulesCount = 0;
 let currentUfwRuleIds = [];
+let ufwState = { loaded: false, active: false, incoming: null, rules: [] };
+let pendingQuick = {}; // cards changed while auto-save is off: { ssh: 'allow' }
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,7 +53,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.fontSize = FONT_SIZES[currentSettings.fontSize] || '16px';
 
         setupSettingsModal(); setupSupportModal(); setupTabs(); setupLinks(); setupConfirmModal();
-        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen();
+        setupProcessTable(); setupFirewallModule(); setupGraph(); setupDependencyScreen(); setupInfoPopup();
         window.api.onConfigImported(() => location.reload());
         window.api.onCloseBehaviorChanged((value) => {
             currentSettings.closeBehavior = value;
@@ -148,6 +150,7 @@ function setupTabs() {
     const viewFirewall = $('viewFirewall');
 
     const setActive = (btnActive, btnInactive, viewActive, viewInactive) => {
+        closeInfo();
         viewActive.classList.remove('hidden'); viewInactive.classList.add('hidden');
         btnActive.classList.replace('text-thememuted', 'text-themeprimary');
         btnActive.classList.replace('border-transparent', 'border-themeprimary');
@@ -210,6 +213,7 @@ async function saveGlobal() {
     const res = await window.api.runUfw(commands);
     if (res.success) {
         pendingUfwCommands = [];
+        pendingQuick = {};
         $('saveGlobalBtn').classList.remove('animate-pulse');
         showToast('Success', 'Firewall Configuration Saved!');
         loadUfwRules();
@@ -261,15 +265,15 @@ async function loadUfwRules() {
         tbody.innerHTML = '<tr><td colspan="5" class="text-center py-10 text-thememuted font-bold italic">Firewall is Inactive. Enable it to view rules.</td></tr>';
         currentUfwRuleIds = [];
         ufwRulesCount = 0;
+        ufwState = { ...ufwState, loaded: true, active: false, rules: [] };
+        renderQuickCards();
         updateDashboardStats();
         return;
     }
 
-    const RULE_RE = /\[\s*(\d+)\]\s+(.*?)\s{2,}(ALLOW IN|DENY IN|REJECT IN|LIMIT IN|ALLOW OUT|DENY OUT|REJECT OUT|LIMIT OUT|ALLOW FWD|DENY FWD|REJECT FWD|LIMIT FWD|ALLOW|DENY|REJECT|LIMIT)\s{2,}(.*)/;
-    const LAN_RE = /(^|[\s(])(10\.0\.0\.0\/8|172\.16\.0\.0\/12|192\.168\.0\.0\/16)\b/;
-    const SMB_RE = /\b137,138,139,445\b/;
-    const SSH_RE = /(^|\s)22\/tcp\b/;
-    const flags = { ssh: {}, smb: {}, lan: {} };
+    // UFW pads its columns, but a long target leaves only one space before the action.
+    const RULE_RE = /\[\s*(\d+)\]\s+(.*?)\s+(ALLOW IN|DENY IN|REJECT IN|LIMIT IN|ALLOW OUT|DENY OUT|REJECT OUT|LIMIT OUT|ALLOW FWD|DENY FWD|REJECT FWD|LIMIT FWD|ALLOW|DENY|REJECT|LIMIT)\s+(.*)/;
+    const parsedRules = [];
     const rows = [];
     currentUfwRuleIds = [];
     let parsingRules = false;
@@ -282,13 +286,7 @@ async function loadUfwRules() {
 
         const [, id, to, action, from] = match.map(s => s.trim());
         currentUfwRuleIds.push(parseInt(id, 10));
-        const kind = action.startsWith('ALLOW') ? 'allow' : (action.startsWith('DENY') || action.startsWith('REJECT')) ? 'deny' : null;
-        if (kind) {
-            const target = `${to} ${from}`;
-            if (SSH_RE.test(target)) flags.ssh[kind] = true;
-            if (SMB_RE.test(target)) flags.smb[kind] = true;
-            if (LAN_RE.test(target)) flags.lan[kind] = true;
-        }
+        parsedRules.push({ to, action, from });
 
         let actionColor = 'text-gray-500';
         if (action.includes('ALLOW')) actionColor = 'text-[var(--c-green)]';
@@ -308,28 +306,8 @@ async function loadUfwRules() {
 
     tbody.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="5" class="text-center py-10 text-thememuted font-bold italic">No rules configured.</td></tr>';
 
-    const setBtn = (id, state, isAllow, defaultText) => {
-        const btn = $(id);
-        if (!btn) return;
-        btn.disabled = !!state;
-        btn.classList.toggle('cursor-not-allowed', !!state);
-        btn.classList.toggle('opacity-50', !!state);
-        btn.classList.toggle('ring-2', !!state);
-        btn.classList.remove('ring-[var(--c-green)]', 'ring-[var(--c-red)]');
-        if (state) {
-            btn.classList.add(isAllow ? 'ring-[var(--c-green)]' : 'ring-[var(--c-red)]');
-            btn.innerHTML = (isAllow ? checkIcon : crossIcon) + (isAllow ? ' Allowed' : ' Blocked');
-        } else {
-            btn.innerHTML = defaultText;
-        }
-    };
-
-    setBtn('btnSshAllow', flags.ssh.allow, true, 'Allow');
-    setBtn('btnSshDeny', flags.ssh.deny, false, 'Block');
-    setBtn('btnSmbAllow', flags.smb.allow, true, 'Allow (LAN)');
-    setBtn('btnSmbDeny', flags.smb.deny, false, 'Block');
-    setBtn('btnLanAllow', flags.lan.allow, true, 'Allow All');
-    setBtn('btnLanDeny', flags.lan.deny, false, 'Block All');
+    ufwState = { loaded: true, active: true, incoming: defaultMatch ? defaultMatch[1] : null, rules: parsedRules };
+    renderQuickCards();
 
     ufwRulesCount = currentUfwRuleIds.length;
     updateDashboardStats();
@@ -341,40 +319,127 @@ function deleteUfwRule(id) {
     });
 }
 
-function quickRule(type, action) {
-    const cmds = [];
-    const subnets = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
-    if (type === 'lan') {
-        subnets.forEach(sub => {
-            if (action === 'allow') {
-                cmds.push(`ufw delete deny from ${sub} || true`, `ufw delete deny to ${sub} || true`,
-                    `ufw delete reject from ${sub} || true`, `ufw delete reject to ${sub} || true`,
-                    `ufw allow from ${sub}`, `ufw allow to ${sub}`);
-            } else {
-                cmds.push(`ufw delete allow from ${sub} || true`, `ufw delete allow to ${sub} || true`,
-                    `ufw deny from ${sub}`, `ufw deny to ${sub}`);
-            }
-        });
-    } else if (type === 'smb') {
-        const protos = ['tcp', 'udp'];
-        if (action === 'allow') {
-            cmds.push('ufw delete deny 137,138,139,445/tcp || true', 'ufw delete deny 137,138,139,445/udp || true');
-            subnets.forEach(sub => protos.forEach(pro => {
-                cmds.push(`ufw delete deny from ${sub} to any port 137,138,139,445 proto ${pro} || true`);
-                cmds.push(`ufw allow from ${sub} to any port 137,138,139,445 proto ${pro}`);
-            }));
-        } else {
-            subnets.forEach(sub => protos.forEach(pro => {
-                cmds.push(`ufw delete allow from ${sub} to any port 137,138,139,445 proto ${pro} || true`);
-            }));
-            cmds.push('ufw delete allow 137,138,139,445/tcp || true', 'ufw delete allow 137,138,139,445/udp || true',
-                'ufw deny 137,138,139,445/tcp', 'ufw deny 137,138,139,445/udp');
-        }
-    } else if (type === 'ssh') {
-        if (action === 'allow') cmds.push('ufw delete deny 22/tcp || true', 'ufw delete reject 22/tcp || true', 'ufw allow 22/tcp');
-        else cmds.push('ufw delete allow 22/tcp || true', 'ufw deny 22/tcp');
+// ------------- FIREWALL SERVICE CARDS -------------
+const SVG = (cls, d) => `<svg class="${cls}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${d}"></path></svg>`;
+
+function buildQuickCards() {
+    $('quickRules').innerHTML = FIREWALL_SERVICES.map(svc => `
+        <div class="bg-themecard px-3.5 py-3 rounded-xl border border-themeborder flex items-center justify-between gap-2 shadow-md" data-service="${svc.id}">
+            <div class="min-w-0">
+                <div class="flex items-center font-extrabold text-themetext text-sm">
+                    <span class="flex-shrink-0 mr-2" style="color: var(${svc.color})">${SVG('w-5 h-5', svc.icon)}</span>
+                    <span class="truncate">${escapeHtml(svc.name)}</span>
+                    <button type="button" class="info-btn ml-2" data-info="svc-${svc.id}" aria-label="More information about ${escapeHtml(svc.name)}" title="More information">i</button>
+                </div>
+                <p data-status class="text-[11px] font-semibold text-thememuted mt-1 truncate"></p>
+            </div>
+            <div class="flex space-x-1.5 flex-shrink-0">
+                <button class="choice allow" data-quick-type="${svc.id}" data-quick-action="allow"></button>
+                <button class="choice deny" data-quick-type="${svc.id}" data-quick-action="deny"></button>
+            </div>
+        </div>`).join('');
+    renderQuickCards();
+}
+
+const parsePorts = (text) => text.split(',').map(p => { const [lo, hi = lo] = p.split(':').map(Number); return [lo, hi]; });
+
+/** Split the "To" column, e.g. "192.168.1.5 80,443/tcp on eth0 (v6)" or "OpenSSH". */
+function parseTarget(to) {
+    let text = to.replace(/\s*\(v6\)/, '').trim();
+    const limitedToIface = / on \S+$/.test(text);
+    text = text.replace(/ on \S+$/, '');
+    const m = text.match(/^(?:(\S+) )?(\d+(?::\d+)?(?:,\d+(?::\d+)?)*)(?:\/(tcp|udp))?$/);
+    return { text, limited: limitedToIface || !!(m && m[1] && m[1] !== 'Anywhere'), ports: m ? parsePorts(m[2]) : null, proto: m ? m[3] || null : null };
+}
+
+/** What the current rules say about a card: state is 'allow', 'deny', 'mixed' or 'none'. */
+function serviceState(svc) {
+    const inbound = ufwState.rules.filter(r => !/ (OUT|FWD)$/.test(r.action)).map(r => ({
+        kind: /^(ALLOW|LIMIT)/.test(r.action) ? 'allow' : 'deny',
+        target: parseTarget(r.to),
+        from: r.from.replace(/\s+#.*$/, '').replace(/\s*\((v6|log|log-all)\)/g, '').trim()
+    }));
+    const used = new Set();
+    let groups; // the matching rules for every subnet / port the card covers
+    if (svc.id === 'lan') {
+        groups = LAN_SUBNETS.map(sub => inbound.filter(r => !r.target.limited
+            && ((r.target.text === 'Anywhere' && r.from === sub) || (r.target.text === sub && r.from === 'Anywhere'))));
+    } else {
+        groups = (svc.checks || svc.specs).flatMap(([ports, proto]) => parsePorts(ports).map(([lo, hi]) => inbound.filter(r => {
+            const t = r.target;
+            if ((svc.aliases || []).includes(t.text)) return true;
+            return t.ports && (!t.proto || t.proto === proto) && t.ports.some(([a, b]) => a <= lo && b >= hi);
+        })));
     }
-    if (cmds.length) queueOrExecuteUfw(cmds, `${action.toUpperCase()} rule safely applied for ${type.toUpperCase()}`);
+    const kinds = new Set(groups.map(g => { g.forEach(r => used.add(r)); const k = new Set(g.map(r => r.kind)); return k.size === 1 ? [...k][0] : k.size ? 'mixed' : 'none'; }));
+    const state = kinds.size === 1 ? [...kinds][0] : 'mixed';
+    const sources = [...used];
+    const scope = sources.some(r => r.from === 'Anywhere' && !r.target.limited) ? 'any'
+        : sources.every(r => LAN_SUBNETS.includes(r.from) && !r.target.limited) ? 'lan' : 'some';
+    return { state, scope };
+}
+
+function renderQuickCards() {
+    const lanAllowed = ufwState.active && serviceState(FIREWALL_SERVICES.find(s => s.id === 'lan')).state === 'allow';
+    for (const svc of FIREWALL_SERVICES) {
+        const card = document.querySelector(`[data-service="${svc.id}"]`);
+        const { state, scope } = ufwState.active ? serviceState(svc) : { state: 'none' };
+        let status;
+        if (pendingQuick[svc.id]) status = `Waiting: ${pendingQuick[svc.id] === 'allow' ? 'Allow' : 'Block'} (click Save Config)`;
+        else if (!ufwState.loaded) status = 'Not loaded yet';
+        else if (!ufwState.active) status = 'Firewall is off';
+        else if (state === 'mixed') status = 'Partly set, see rules below';
+        else if (state === 'none' && svc.id !== 'lan' && lanAllowed) status = 'Not set, LAN rule allows it';
+        else if (state === 'none') status = `Not set, default: ${ufwState.incoming ? ufwState.incoming[0].toUpperCase() + ufwState.incoming.slice(1) : 'unknown'}`;
+        else if (svc.id === 'lan') status = state === 'allow' ? 'All local devices can connect' : 'Local devices are blocked';
+        else status = `${state === 'allow' ? 'Open to' : 'Blocked for'} ${{ any: 'everyone', lan: 'local network', some: 'some addresses' }[scope]}`;
+        const statusEl = card.querySelector('[data-status]');
+        statusEl.textContent = status;
+        statusEl.title = status;
+
+        const chosen = state === 'allow' || state === 'deny';
+        for (const btn of card.querySelectorAll('.choice')) {
+            const isAllow = btn.dataset.quickAction === 'allow';
+            const selected = state === btn.dataset.quickAction;
+            btn.classList.toggle('selected', selected);
+            btn.classList.toggle('other', chosen && !selected);
+            btn.disabled = selected;
+            btn.setAttribute('aria-pressed', String(selected));
+            btn.innerHTML = selected
+                ? SVG('w-3.5 h-3.5', isAllow ? 'M5 13l4 4L19 7' : 'M6 18L18 6M6 6l12 12') + (isAllow ? 'Allowed' : 'Blocked')
+                : (isAllow ? 'Allow' : 'Block');
+        }
+    }
+}
+
+function quickRuleCommands(svc, action) {
+    const cmds = [];
+    const remove = (rule) => cmds.push(`ufw delete ${rule} || true`);
+    if (svc.id === 'lan') {
+        for (const sub of LAN_SUBNETS) {
+            for (const old of action === 'allow' ? ['deny', 'reject'] : ['allow']) { remove(`${old} from ${sub}`); remove(`${old} to ${sub}`); }
+            cmds.push(`ufw ${action} from ${sub}`, `ufw ${action} to ${sub}`);
+        }
+        return cmds;
+    }
+    const opposite = action === 'allow' ? ['deny', 'reject'] : ['allow', 'limit'];
+    for (const alias of svc.aliases || []) remove(`${opposite[0]} ${alias}`);
+    for (const [ports, proto] of svc.specs) {
+        for (const old of opposite) remove(`${old} ${ports}/${proto}`);
+        if (/^\d+$/.test(ports)) remove(`${opposite[0]} ${ports}`); // rule without a protocol
+        const lanRule = (verb, sub) => `${verb} from ${sub} to any port ${ports} proto ${proto}`;
+        if (svc.scope === 'lan') LAN_SUBNETS.forEach(sub => remove(lanRule(opposite[0], sub)));
+        if (action === 'allow' && svc.scope === 'lan') LAN_SUBNETS.forEach(sub => cmds.push(`ufw ${lanRule('allow', sub)}`));
+        else cmds.push(`ufw ${action} ${ports}/${proto}`);
+    }
+    return cmds;
+}
+
+async function quickRule(type, action) {
+    const svc = FIREWALL_SERVICES.find(s => s.id === type);
+    const queued = !currentSettings.autoSave;
+    const ok = await queueOrExecuteUfw(quickRuleCommands(svc, action), `${svc.name}: ${action === 'allow' ? 'allowed' : 'blocked'}`);
+    if (ok && queued) { pendingQuick[type] = action; renderQuickCards(); }
 }
 
 const IPV4_CIDR_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}(\/([12]?\d|3[0-2]))?$/;
@@ -388,8 +453,13 @@ function setupFirewallModule() {
         const btn = e.target.closest('[data-delete-rule]');
         if (btn) deleteUfwRule(btn.dataset.deleteRule);
     });
-    document.querySelectorAll('[data-quick-type]').forEach(btn => {
-        btn.addEventListener('click', () => quickRule(btn.dataset.quickType, btn.dataset.quickAction));
+    buildQuickCards();
+    $('quickRules').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-quick-type]');
+        if (btn) quickRule(btn.dataset.quickType, btn.dataset.quickAction);
+    });
+    $('advDir').addEventListener('change', (e) => {
+        $('advIpLabel').textContent = `${e.target.value === 'out' ? 'To' : 'From'} IP / subnet (optional)`;
     });
 
     $('ufwGlobalToggle').addEventListener('click', (e) => {
@@ -438,15 +508,78 @@ function setupFirewallModule() {
         if (port && !PORT_RE.test(port)) return showToast('Invalid Port', 'Use a port (443), list (80,443) or range (6000:6007).', true);
         if (port && /[:,]/.test(port) && proto === 'any') return showToast('Protocol Required', 'Port lists and ranges need TCP or UDP selected.', true);
 
+        if (iface === 'any' && proto === 'any' && !ip && !port) return showToast('Rule Is Empty', 'Fill in a port, IP/subnet, protocol or adapter first.', true);
+
         let cmd = `ufw ${action} ${dir}`;
         if (iface !== 'any') cmd += ` on ${iface}`;
-        if (ip) cmd += ` from ${ip}`;
-        if (port || proto !== 'any') cmd += ' to any';
+        // The address is the other device: the source for incoming, the destination for outgoing.
+        if (ip && dir === 'in') cmd += ` from ${ip}`;
+        if (ip && dir === 'out') cmd += ` to ${ip}`;
+        else if (port || proto !== 'any') cmd += ' to any';
         if (port) cmd += ` port ${port}`;
         if (proto !== 'any') cmd += ` proto ${proto}`;
 
         queueOrExecuteUfw([cmd], `Applied custom rule: ${cmd}`);
     });
+}
+
+// ------------- INFO POPUP -------------
+let infoAnchor = null;
+
+function closeInfo() {
+    if (!infoAnchor) return;
+    infoAnchor.classList.remove('open');
+    infoAnchor = null;
+    $('infoPopup').classList.replace('flex', 'hidden');
+}
+
+function placeInfo() {
+    if (!infoAnchor) return;
+    const popup = $('infoPopup');
+    const a = infoAnchor.getBoundingClientRect();
+    const gap = 8;
+    popup.style.maxHeight = `${window.innerHeight - 2 * gap}px`;
+    const { width, height } = popup.getBoundingClientRect();
+    const below = a.bottom + gap;
+    const top = below + height <= window.innerHeight - gap ? below : a.top - gap - height;
+    const clamp = (v, size, room) => Math.max(gap, Math.min(v, room - size - gap));
+    popup.style.top = `${clamp(top, height, window.innerHeight)}px`;
+    // If it fits neither above nor below, sit beside the button instead of covering it.
+    const covers = top < gap;
+    const left = !covers ? a.left - 24 : (a.right + gap + width <= window.innerWidth - gap ? a.right + gap : a.left - gap - width);
+    popup.style.left = `${clamp(left, width, window.innerWidth)}px`;
+}
+
+function openInfo(btn) {
+    const info = INFO[btn.dataset.info];
+    if (!info) return;
+    closeInfo();
+    infoAnchor = btn;
+    btn.classList.add('open');
+    $('infoTitle').textContent = info.title;
+    const part = (label, color, text) => (text ? `<p><b style="color: var(${color})">${label}</b><br>${escapeHtml(text)}</p>` : '');
+    $('infoBody').innerHTML = `<p class="whitespace-pre-line">${escapeHtml(info.about)}</p>`
+        + part('✓ Allow it if', '--c-green', info.allow)
+        + part('✗ Block it if', '--c-red', info.block)
+        + part('★ Recommended', '--c-amber', info.tip)
+        + part('Example', '--c-blue', info.example)
+        + (info.ports ? `<p class="text-xs text-thememuted">Ports: ${escapeHtml(info.ports)}</p>` : '');
+    $('infoPopup').classList.replace('hidden', 'flex');
+    $('infoBody').scrollTop = 0;
+    placeInfo();
+}
+
+function setupInfoPopup() {
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-info]');
+        if (!btn) return;
+        e.preventDefault();
+        if (btn === infoAnchor) closeInfo(); else openInfo(btn);
+    });
+    $('infoCloseBtn').addEventListener('click', closeInfo);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInfo(); });
+    window.addEventListener('resize', placeInfo);
+    document.addEventListener('scroll', (e) => { if (e.target !== $('infoBody')) placeInfo(); }, true);
 }
 
 // ------------- MODALS -------------
@@ -612,7 +745,6 @@ function handleSort(col) {
 }
 
 const UNIT_OPTIONS = (selected) => ['KB/s', 'MB/s'].map(u => `<option value="${u}" class="bg-themecard text-themetext" ${selected === u ? 'selected' : ''}>${u}</option>`).join('');
-const CHEVRON = '<div class="pointer-events-none absolute right-1.5 text-thememuted"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg></div>';
 const ICON_FILE = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>';
 const ICON_UNBLOCK = '<svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg> Unblock';
 const ICON_BLOCK = '<svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"></path></svg> Block';
@@ -659,9 +791,8 @@ function rowHtml(proc) {
                         <div style="${inputOpacity}" class="flex items-center bg-black/5 border border-themeborder rounded-lg overflow-hidden focus-within:ring-2 ${RING[dir]} transition-all h-10">
                             <div class="flex items-center justify-center bg-black/5 px-2.5 border-r border-themeborder h-full"><span style="color: var(${color})" class="font-extrabold text-xs">${label}</span></div>
                             <input type="number" min="0" step="any" data-field="${dir}" value="${escapeHtml(value)}" placeholder="∞" class="w-16 bg-transparent text-themetext px-2 text-lg font-bold text-center outline-none h-full" ${dis}>
-                            <div class="flex items-center justify-center bg-black/5 border-l border-themeborder h-full relative">
-                                <select data-field="${dir}Unit" class="appearance-none bg-transparent pl-2 pr-6 outline-none text-xs font-bold cursor-pointer text-themetext w-full h-full z-10" ${dis}>${UNIT_OPTIONS(unit)}</select>
-                                ${CHEVRON}
+                            <div class="flex items-center justify-center bg-black/5 border-l border-themeborder h-full select-wrap compact">
+                                <select data-field="${dir}Unit" class="bg-transparent pl-2 outline-none text-xs font-bold cursor-pointer text-themetext h-full" ${dis}>${UNIT_OPTIONS(unit)}</select>
                             </div>
                         </div>`;
 
@@ -841,7 +972,7 @@ async function loadInterfaces() {
     const ifaces = await window.api.getInterfaces();
 
     sel.innerHTML = '<option value="" class="bg-themecard text-themetext" disabled>Select Adapter</option>';
-    fwSel.innerHTML = '<option value="any" class="bg-themebg text-themetext">Any Interface</option>';
+    fwSel.innerHTML = '<option value="any" class="bg-themebg text-themetext">Any Adapter</option>';
     for (const i of ifaces) {
         sel.add(new Option(`${i.name} (${i.ip})`, i.name));
         fwSel.add(new Option(i.name, i.name));
@@ -857,7 +988,7 @@ async function loadInterfaces() {
 function setupSettingsModal() {
     const m = $('settingsModal'); const b = $('settingsBox');
     $('settingsBtn').addEventListener('click', () => { m.classList.remove('hidden'); m.classList.add('flex'); setTimeout(() => { m.classList.remove('opacity-0'); b.classList.remove('scale-95'); }, 10); });
-    const cls = () => { m.classList.add('opacity-0'); b.classList.add('scale-95'); setTimeout(() => { m.classList.add('hidden'); m.classList.remove('flex'); }, 200); };
+    const cls = () => { closeInfo(); m.classList.add('opacity-0'); b.classList.add('scale-95'); setTimeout(() => { m.classList.add('hidden'); m.classList.remove('flex'); }, 200); };
     $('closeSettingsBtn').addEventListener('click', cls);
     m.addEventListener('click', (e) => { if (e.target === m) cls(); });
 

@@ -14,7 +14,7 @@
     --bg-main: #0B0F19; --bg-card: #131A2B; --bg-border: #1E293B;
     --text-main: #f3f4f6; --text-muted: #9ca3af;
     --primary: #3b82f6; --primary-hover: #2563eb; --primary-text: #ffffff;
-    --c-red: #ef4444; --c-amber: #f59e0b; --c-active: #f59e0b; --c-green: #10b981; --c-blue: #3b82f6; --c-purple: #a855f7; --c-live: #ec4899;
+    --c-red: #ef4444; --c-amber: #f59e0b; --c-active: #f59e0b; --c-green: #10b981; --c-blue: #3b82f6; --c-purple: #a855f7; --c-live: #ff1f1f;
     --c-red-text: #000000; --c-green-text: #000000; --c-blue-text: #000000; --c-active-text: #000000;
     --text-settings: #f3f4f6; --text-settings-muted: #9ca3af;
     --toggle-off: #374151;
@@ -43,3 +43,47 @@ html { transition: font-size 0.3s ease; }
 
 a.ext-link { color: var(--primary); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 a.ext-link:hover { color: var(--primary-hover); }
+
+/* ---- Dropdowns: our own arrow, so it looks the same on every distro and theme ----
+   The image is embedded (masks can't be loaded from file://) and tinted with the theme's text colour. */
+.select-wrap { position: relative; --arrow-gap: 0.9rem; }
+.select-wrap > select { appearance: none; width: 100%; padding-right: calc(var(--arrow-gap) + 1.35rem); text-overflow: ellipsis; }
+.select-wrap > select:focus-visible { box-shadow: 0 0 0 2px var(--primary); }
+.select-wrap::after {
+    content: ''; position: absolute; top: 50%; right: var(--arrow-gap); width: 0.8rem; height: 0.8rem;
+    transform: translateY(-50%); pointer-events: none; background-color: var(--text-main);
+    -webkit-mask: var(--arrow-image) center / contain no-repeat; mask: var(--arrow-image) center / contain no-repeat;
+    --arrow-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.5 3.75 6 8.25l4.5-4.5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.select-wrap.compact { --arrow-gap: 0.55rem; }
+.select-wrap.compact::after { width: 0.65rem; height: 0.65rem; }
+
+.field { display: flex; flex-direction: column; gap: 0.25rem; }
+.field > span { font-size: 0.6875rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+
+/* "Live" is red in every theme. */
+.live-dot { background-color: var(--c-live); }
+
+.info-btn {
+    flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+    width: 1.25rem; height: 1.25rem; border-radius: 9999px; border: 1.5px solid var(--c-blue);
+    color: var(--c-blue); background: transparent; font: italic 800 0.8rem/1 Georgia, 'DejaVu Serif', serif;
+    text-transform: none; letter-spacing: 0; cursor: pointer; transition: background-color 0.15s, color 0.15s;
+}
+.info-btn:hover, .info-btn:focus-visible, .info-btn.open { background-color: var(--c-blue); color: var(--c-blue-text); outline: none; }
+
+/* Allow / Block pairs: only the active choice has colour, the other one is always greyscale. */
+.choice {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.2rem; width: 4.9rem; padding: 0.5rem 0;
+    border-radius: 0.5rem; font-size: 0.75rem; font-weight: 700; white-space: nowrap; transition: all 0.15s;
+    filter: grayscale(1); background-color: transparent;
+    color: color-mix(in srgb, var(--text-main) 75%, transparent);
+    border: 1px solid color-mix(in srgb, var(--text-main) 35%, transparent);
+}
+.choice:hover { background-color: color-mix(in srgb, var(--text-main) 12%, transparent); color: var(--text-main); }
+.choice:focus-visible { outline: 2px solid var(--text-main); outline-offset: 2px; }
+.choice.other { opacity: 0.6; }
+.choice.other:hover { opacity: 1; }
+.choice.selected { filter: none; font-weight: 800; cursor: default; }
+.choice.selected.allow { background-color: var(--c-green); border-color: var(--c-green); color: var(--c-green-text); }
+.choice.selected.deny { background-color: var(--c-red); border-color: var(--c-red); color: var(--c-red-text); }

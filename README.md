@@ -27,7 +27,9 @@ with one click, and manage your UFW firewall without touching the terminal.
 - **Per-process speed limits**: set download and upload limits (KB/s or MB/s) for any running program.
 - **Per-process blocking**: block all internet access (IPv4 and IPv6) for a program with one click.
 - **UFW firewall manager**: turn the firewall on/off, set default policies, add custom rules, and use
-  one-click presets for LAN, SMB file sharing and SSH.
+  one-click **Allow / Block** cards for LAN, SMB file sharing, SSH, Plex/Jellyfin, KDE Connect, remote desktop,
+  printer sharing, Steam Remote Play and web servers.
+- **Built-in help**: click any **i** button for a plain-English explanation and the recommended setting.
 - **Live traffic graph** for the selected network adapter.
 - **System tray**: closing the window can minimise DU Limiter to the system tray (asks once, with a
   *Don't ask again* box; change it any time in **Settings → When Closing the Window**). The tray menu has
@@ -131,6 +133,7 @@ src/
   preload.js      Safe bridge between the UI and the main process
   renderer.js     UI logic (process table, firewall tab, settings)
   themes.js       Colour themes
+  guide.js        Help texts for the "i" buttons + the one-click firewall cards
   index.html      UI markup
   backend.sh      Root helper: cgroups, iptables, tc
   styles/input.css  Tailwind source (compiled to styles/app.css at build time)

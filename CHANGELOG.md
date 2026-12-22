@@ -5,6 +5,53 @@ as the release notes.
 
 ## [Unreleased]
 
+### ✨ Highlights
+
+- ℹ️ **Built-in help**: "i" buttons explain the important settings in plain English, with a recommended choice.
+- 🚦 **Clear Allowed / Blocked buttons**: only the active choice is coloured, in all 18 themes.
+- 🧩 **Six new one-click firewall cards** for common home uses.
+- 🔽 **Dropdown arrows** on every dropdown.
+
+### 🆕 New
+
+#### Info buttons
+- Click an **i** button to open a small popup. It stays open until you press its close button (or Esc).
+- Available for the firewall switch, Incoming/Outgoing defaults, every service card, custom rules, the rules list,
+  the network adapter, speed limits and Auto-Save.
+- Service popups explain **when to allow it**, **when to block it**, what is recommended and which ports are used.
+- The recommended defaults are also shown under the dropdowns: **Incoming: Deny**, **Outgoing: Allow**.
+
+#### More one-click firewall cards
+Alongside LAN, SMB and SSH you can now allow or block:
+
+| Card | Used for | Allow opens it to |
+|---|---|---|
+| **Plex / Jellyfin** | Media server on this computer | Local network |
+| **Phone (KDE Connect)** | Linking your phone, also GSConnect | Local network |
+| **Remote Desktop** | RDP and VNC screen sharing | Local network |
+| **Printer Sharing** | Sharing this computer's printer | Local network |
+| **Steam Remote Play** | Streaming games to other devices | Local network |
+| **Web Server** | Hosting websites (HTTP/HTTPS) | Everyone |
+
+### 🎨 Improved
+
+- **Allowed** is green and **Blocked** is red; the other button is always greyscale. If a service has no rule yet,
+  neither is coloured and the card says which default applies.
+- Each card shows its state in words, e.g. *Open to local network* or *Partly set, see rules below*.
+- Dropdowns use DU Limiter's own arrow image instead of the system one, so spacing is the same on every distro.
+- The **live indicator is always red**, in every theme.
+- Custom rule fields have labels and example values (`443 or 80,443`, `192.168.1.50 or 192.168.1.0/24`).
+- *Apply Routing* is now called **Apply Defaults**.
+- The Firewall tab scrolls when the window is too small to show everything.
+
+### 🐞 Fixed
+
+- Allowing SMB no longer makes the LAN card show as allowed too.
+- Custom **Out** rules with an IP address now match the *destination*. Before, they matched the source address and
+  usually had no effect. **If you made such a rule in an earlier version, delete it and add it again.**
+- Firewall rules with long targets were missing from the rules list.
+- Adding an empty custom rule now shows a helpful message instead of a UFW error.
+
 ## [1.1.0] - 2026-12-21
 
 ### ✨ Highlights

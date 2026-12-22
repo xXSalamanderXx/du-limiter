@@ -323,7 +323,7 @@ function buildMenu() {
                     label: '📖 How to Use',
                     click: () => dialog.showMessageBox(mainWindow, {
                         type: 'info', title: 'How to Use',
-                        message: 'LIMITS TAB:\nSelect an adapter, set download/upload limits for a process, and toggle it active.\n\nFIREWALL TAB:\nManage global UFW rules, default routing policies, and quickly block complete adapters or local subnets.\n\nSYSTEM TRAY:\nClosing the window can minimise DU Limiter to the system tray so it keeps running. Choose the close behaviour in Settings.\n\nBACKUP:\nFile → Export/Import Configuration saves and restores all settings, process limits and UFW firewall rules.\n\nNOTE: System firewall and limiter changes require root authentication via pkexec.'
+                        message: 'LIMITS TAB:\nSelect an adapter, set download/upload limits for a process, and toggle it active.\n\nFIREWALL TAB:\nManage global UFW rules, default routing policies, and allow or block common services (LAN, SMB, SSH, Plex/Jellyfin, printers and more) with one click.\n\nNEED HELP?\nClick any round "i" button for an explanation and the recommended setting.\n\nSYSTEM TRAY:\nClosing the window can minimise DU Limiter to the system tray so it keeps running. Choose the close behaviour in Settings.\n\nBACKUP:\nFile → Export/Import Configuration saves and restores all settings, process limits and UFW firewall rules.\n\nNOTE: System firewall and limiter changes require root authentication via pkexec.'
                     })
                 },
                 { label: '💡 About', click: showAbout }
